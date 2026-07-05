@@ -1,15 +1,24 @@
 import 'package:flutter/material.dart';
-import 'pages/welcome_page.dart';
-import 'pages/login_page.dart';
-import 'pages/register_page.dart';
-import 'pages/register_success_page.dart';
-import 'pages/home_page.dart';
-import 'pages/booking_page.dart';
-import 'pages/history_page.dart';
-import 'pages/profile_page.dart';
-import 'pages/settings_page.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
-void main() {
+import 'package:barber_shop/pages/user/welcome_page.dart';
+import 'package:barber_shop/pages/auth/login_page.dart';
+import 'package:barber_shop/pages/auth/register_page.dart';
+import 'package:barber_shop/pages/auth/register_success_page.dart';
+import 'package:barber_shop/pages/user/home_page.dart';
+import 'package:barber_shop/pages/user/history_page.dart';
+import 'package:barber_shop/pages/user/profile_page.dart';
+import 'package:barber_shop/pages/user/settings_page.dart';
+import 'package:barber_shop/pages/admin/admin_home_page.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  await Supabase.initialize(
+    url: 'https://gwygqtwbdptftptrdcak.supabase.co',
+    publishableKey: 'sb_publishable_KBT2xmkBce4En3ydfM5Zhg_x8EeMWsb',
+  );
+
   runApp(const MyApp());
 }
 
@@ -41,16 +50,18 @@ class MyApp extends StatelessWidget {
         "/home": (context) => const HomePage(),
 
         // BOOKING
-        "/booking": (context) => const BookingPage(),
 
         // HISTORY
         "/history": (context) => const HistoryPage(),
 
         // PROFIL
         "/profile": (context) => const ProfilePage(),
-        
+
         // SETTINGS
         "/settings": (context) => const SettingsPage(),
+
+        // HOME ADMIN
+        "/admin-home": (context) => const AdminHomePage(),
       },
 
       theme: ThemeData(
