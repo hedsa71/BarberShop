@@ -87,7 +87,7 @@ class BookingSuccessPage extends StatelessWidget {
                           fontSize: 12,
                         ),
                       ),
-                      const SizedBox(height: 28),
+                      const SizedBox(height: 28), 
 
                       // Box Detail Invoice Mengikuti Desain Kotak Figma Baru Lu
                       Container(

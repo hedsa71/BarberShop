@@ -67,7 +67,7 @@ class _RegisterPageState extends State<RegisterPage> {
       final user = res.user;
 
       if (user != null) {
-        // 2. Masukkan data ke tabel profiles sesuai kolom di database lu (nama & no_hp)
+        // 2. Masukkan data ke tabel profiles sesuai kolom di database (nama & no_hp)
         await supabase.from('profiles').insert({
           'id': user.id,
           'username': username,
