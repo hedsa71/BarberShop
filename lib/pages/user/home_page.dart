@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'ai_chat_page.dart';
 import 'booking_success_page.dart';
 import 'tentang_page.dart';
 import 'layanan_section.dart';
@@ -111,12 +112,21 @@ class _HomePageState extends State<HomePage> {
     return int.tryParse(match['durasi']?.toString() ?? '') ?? 30;
   }
 
+  // Mendukung format baru "HH:mm" dan format lama "hh:mm AM/PM"
   int? _parseJamToMinutes(String jam) {
-    final parts = jam.split(':');
-    if (parts.length != 2) return null;
-    final h = int.tryParse(parts[0]);
-    final m = int.tryParse(parts[1]);
+    final match = RegExp(
+      r'^\s*(\d{1,2})[:.](\d{2})\s*([AaPp][Mm])?\s*$',
+    ).firstMatch(jam);
+    if (match == null) return null;
+
+    var h = int.tryParse(match.group(1)!);
+    final m = int.tryParse(match.group(2)!);
     if (h == null || m == null) return null;
+
+    final period = match.group(3)?.toLowerCase();
+    if (period == 'pm' && h < 12) h += 12;
+    if (period == 'am' && h == 12) h = 0;
+
     return h * 60 + m;
   }
 
@@ -417,6 +427,27 @@ class _HomePageState extends State<HomePage> {
           ),
         );
       }
+    } on PostgrestException catch (e) {
+      debugPrint(e.toString());
+      if (mounted) {
+        Navigator.pop(context); // Tutup loading
+
+        final slotSudahDiambil = e.code == '23505';
+
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              slotSudahDiambil
+                  ? "Jam ini baru saja dipesan orang lain. Silakan pilih jam lain."
+                  : "Gagal: ${e.message}",
+            ),
+          ),
+        );
+
+        if (slotSudahDiambil) {
+          setState(() => selectedTime = null);
+        }
+      }
     } catch (e, st) {
       debugPrint(e.toString());
       debugPrint(st.toString());
@@ -493,6 +524,17 @@ class _HomePageState extends State<HomePage> {
 
     return Scaffold(
       backgroundColor: const Color(0xff0D0D0D),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: primaryBlue,
+        tooltip: "Tanya Asisten",
+        onPressed: () {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (context) => const AiChatPage()),
+          );
+        },
+        child: const Icon(Icons.auto_awesome, color: Colors.white),
+      ),
       body: SingleChildScrollView(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -694,6 +736,9 @@ class _HomePageState extends State<HomePage> {
               onPickTime: _pickTime,
               onBookingPressed: prosesBooking,
             ),
+
+            // Ruang kosong agar tombol asisten tidak menutupi tombol pesan
+            const SizedBox(height: 60),
           ],
         ),
       ),

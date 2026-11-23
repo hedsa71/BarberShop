@@ -366,7 +366,7 @@ class _AdminHomePageState extends State<AdminHomePage> {
           _footerItem(
             Icons.access_time_outlined,
             "JAM BUKA",
-            "09.00 – 20.00 WIB\nSenin sd. Ahad Hatli",
+            "10.00 – 21.00 WIB\nBuka Setiap Hari",
           ),
           const SizedBox(width: 32),
           _footerItem(Icons.phone_outlined, "HUBUNGI KAMI", "Other your rate"),
