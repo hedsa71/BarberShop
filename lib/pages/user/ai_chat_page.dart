@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:camera/camera.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -77,6 +79,7 @@ class _ChatMessage {
   int? dbId;
   int rating = 0; // 1 = suka, -1 = tidak suka
   bool shouldAnimate;
+  bool animateIn; // true = pesan baru, jalankan animasi muncul sekali
 
   _ChatMessage(
     this.role,
@@ -88,6 +91,7 @@ class _ChatMessage {
     this.suggestion,
     this.quickReplies = const [],
     this.shouldAnimate = false,
+    this.animateIn = false,
     this.dbId,
   });
 }
@@ -178,6 +182,355 @@ class _TypewriterTextState extends State<_TypewriterText> {
 }
 
 // ===================================================================
+// Animasi: pesan muncul & indikator mengetik
+// ===================================================================
+
+/// Fade + geser naik sedikit saat pertama kali muncul.
+/// Struktur widget selalu sama (animate true/false) supaya state anak
+/// (misalnya efek mengetik) tidak ter-reset.
+class _FadeSlideIn extends StatefulWidget {
+  final bool animate;
+  final VoidCallback? onDone;
+  final Widget child;
+
+  const _FadeSlideIn({
+    super.key,
+    required this.animate,
+    required this.child,
+    this.onDone,
+  });
+
+  @override
+  State<_FadeSlideIn> createState() => _FadeSlideInState();
+}
+
+class _FadeSlideInState extends State<_FadeSlideIn>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c;
+  late final Animation<double> _curve;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 220),
+      value: widget.animate ? 0 : 1,
+    );
+    _curve = CurvedAnimation(parent: _c, curve: Curves.easeOut);
+    if (widget.animate) {
+      _c.forward().whenComplete(() => widget.onDone?.call());
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _curve,
+      child: widget.child,
+      builder: (context, child) => Opacity(
+        opacity: _curve.value,
+        child: Transform.translate(
+          offset: Offset(0, (1 - _curve.value) * 12),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
+/// Tiga titik yang melompat bergantian.
+class _TypingDots extends StatefulWidget {
+  final Color color;
+  const _TypingDots({required this.color});
+
+  @override
+  State<_TypingDots> createState() => _TypingDotsState();
+}
+
+class _TypingDotsState extends State<_TypingDots>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c;
+
+  @override
+  void initState() {
+    super.initState();
+    _c = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _c,
+      builder: (context, _) {
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: List.generate(3, (i) {
+            final t = (_c.value + 1 - i * 0.18) % 1.0;
+            final bump = t < 0.5 ? math.sin(t / 0.5 * math.pi) : 0.0;
+            return Padding(
+              padding: EdgeInsets.only(right: i == 2 ? 0 : 5),
+              child: Transform.translate(
+                offset: Offset(0, -4 * bump),
+                child: Opacity(
+                  opacity: 0.35 + 0.65 * bump,
+                  child: Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: widget.color,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+        );
+      },
+    );
+  }
+}
+
+// ===================================================================
+// Kamera untuk Web (getUserMedia lewat package camera)
+// ===================================================================
+
+/// Dialog kamera. Mengembalikan bytes JPEG saat user menekan tombol ambil foto,
+/// atau null jika dibatalkan / gagal.
+class _WebCameraDialog extends StatefulWidget {
+  const _WebCameraDialog();
+
+  @override
+  State<_WebCameraDialog> createState() => _WebCameraDialogState();
+}
+
+class _WebCameraDialogState extends State<_WebCameraDialog> {
+  static const Color _primary = Color(0xff2DB7F5);
+
+  CameraController? _controller;
+  List<CameraDescription> _cameras = [];
+  int _index = 0;
+  String? _error;
+  bool _capturing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _init();
+  }
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  String _errorText(CameraException e) {
+    switch (e.code) {
+      case 'CameraAccessDenied':
+      case 'CameraAccessDeniedWithoutPrompt':
+      case 'CameraAccessRestricted':
+        return "Izin kamera ditolak. Klik ikon gembok di address bar browser, "
+            "izinkan Kamera, lalu coba lagi.";
+      case 'cameraNotFound':
+      case 'CameraNotFound':
+        return "Kamera tidak ditemukan di perangkat ini.";
+      case 'cameraNotReadable':
+      case 'CameraNotReadable':
+        return "Kamera sedang dipakai aplikasi lain.";
+      default:
+        return "Gagal membuka kamera (${e.code}).";
+    }
+  }
+
+  Future<void> _init() async {
+    try {
+      _cameras = await availableCameras();
+      if (_cameras.isEmpty) {
+        if (mounted) setState(() => _error = "Kamera tidak ditemukan.");
+        return;
+      }
+      final front = _cameras.indexWhere(
+        (c) => c.lensDirection == CameraLensDirection.front,
+      );
+      _index = front >= 0 ? front : 0;
+      await _start();
+    } on CameraException catch (e) {
+      if (mounted) setState(() => _error = _errorText(e));
+    } catch (e) {
+      debugPrint('camera init: $e');
+      if (mounted) setState(() => _error = "Gagal membuka kamera.");
+    }
+  }
+
+  Future<void> _start() async {
+    final old = _controller;
+    if (mounted) setState(() => _controller = null);
+    await old?.dispose();
+
+    final c = CameraController(
+      _cameras[_index],
+      ResolutionPreset.medium, // cukup tajam, ukuran file tetap kecil
+      enableAudio: false,
+    );
+    try {
+      await c.initialize();
+      if (!mounted) {
+        await c.dispose();
+        return;
+      }
+      setState(() => _controller = c);
+    } on CameraException catch (e) {
+      await c.dispose();
+      if (mounted) setState(() => _error = _errorText(e));
+    }
+  }
+
+  Future<void> _switchCamera() async {
+    if (_cameras.length < 2 || _capturing) return;
+    _index = (_index + 1) % _cameras.length;
+    await _start();
+  }
+
+  Future<void> _capture() async {
+    final c = _controller;
+    if (c == null || !c.value.isInitialized || _capturing) return;
+    setState(() => _capturing = true);
+    try {
+      final file = await c.takePicture();
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      Navigator.pop(context, bytes);
+    } catch (e) {
+      debugPrint('capture: $e');
+      if (mounted) {
+        setState(() {
+          _capturing = false;
+          _error = "Gagal mengambil foto. Coba lagi.";
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _controller;
+
+    Widget body;
+    if (_error != null) {
+      body = Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.videocam_off_outlined,
+              color: Colors.redAccent,
+              size: 36,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              _error!,
+              textAlign: TextAlign.center,
+              style: GoogleFonts.poppins(
+                color: Colors.white70,
+                fontSize: 12,
+                height: 1.5,
+              ),
+            ),
+          ],
+        ),
+      );
+    } else if (c == null || !c.value.isInitialized) {
+      body = const SizedBox(
+        height: 240,
+        child: Center(child: CircularProgressIndicator(color: _primary)),
+      );
+    } else {
+      // Catatan: camera_web sudah otomatis me-mirror preview kamera depan,
+      // jadi jangan di-mirror lagi di sini (nanti terbalik dua kali).
+      body = ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: AspectRatio(
+          aspectRatio: c.value.aspectRatio,
+          child: CameraPreview(c),
+        ),
+      );
+    }
+
+    final ready = _error == null && c != null && c.value.isInitialized;
+
+    return Dialog(
+      backgroundColor: const Color(0xff171717),
+      insetPadding: const EdgeInsets.all(16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 480),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                "Ambil foto",
+                style: GoogleFonts.poppins(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              const SizedBox(height: 12),
+              body,
+              const SizedBox(height: 16),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text("Batal"),
+                  ),
+                  if (ready)
+                    FilledButton.icon(
+                      style: FilledButton.styleFrom(backgroundColor: _primary),
+                      onPressed: _capturing ? null : _capture,
+                      icon: const Icon(Icons.photo_camera, size: 18),
+                      label: const Text("Ambil"),
+                    ),
+                  IconButton(
+                    tooltip: "Ganti kamera",
+                    onPressed: (ready && _cameras.length > 1)
+                        ? _switchCamera
+                        : null,
+                    icon: const Icon(Icons.cameraswitch_outlined),
+                    color: Colors.white70,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ===================================================================
 // Halaman
 // ===================================================================
 
@@ -199,6 +552,35 @@ class _AiChatPageState extends State<AiChatPage> {
   final controller = TextEditingController();
   final scrollController = ScrollController();
   final ImagePicker picker = ImagePicker();
+
+  // Lebar maksimal area konten (agar rapi di web / tablet)
+  static const double contentMaxWidth = 760;
+
+  // Lebar maksimal bubble & kartu, dihitung dari lebar konten (bukan lebar layar)
+  double get bubbleMax {
+    final w = math.min(MediaQuery.sizeOf(context).width, contentMaxWidth);
+    return (w - 32) * 0.85; // 32 = padding kiri-kanan list
+  }
+
+  // ---------------------------------------------------------------
+  // PENGATURAN AVATAR ASISTEN (ubah di sini)
+  // ---------------------------------------------------------------
+  // Isi dengan path gambar (logo/foto maskot) untuk memakai gambar,
+  // contoh: 'assets/images/hayvan_logo.png'. Biarkan null untuk memakai ikon.
+  static const String? assistantAvatarAsset = 'assets/images/hayvan_logo.png';
+
+  // Ikon yang dipakai jika gambar tidak diisi. Alternatif lain:
+  // Icons.content_cut_rounded, Icons.face_retouching_natural,
+  // Icons.smart_toy_outlined, Icons.chat_bubble_outline_rounded
+  static const IconData assistantAvatarIcon = Icons.auto_awesome;
+
+  static const double avatarSize = 28;
+
+  // Bubble asisten lebih sempit karena ada avatar + jarak (8) di kirinya
+  double get assistantMax => bubbleMax - (avatarSize + 8);
+
+  // Tombol "ke bawah" muncul saat user scroll jauh dari dasar
+  final ValueNotifier<bool> showScrollDown = ValueNotifier<bool>(false);
 
   static const String greetingText =
       "Halo! Aku Asisten Hayvan. Tanya soal layanan, harga, jadwal kosong, "
@@ -225,15 +607,25 @@ class _AiChatPageState extends State<AiChatPage> {
   @override
   void initState() {
     super.initState();
+    scrollController.addListener(onScroll);
     loadHistory();
     loadQuota();
   }
 
   @override
   void dispose() {
+    scrollController.removeListener(onScroll);
+    showScrollDown.dispose();
     controller.dispose();
     scrollController.dispose();
     super.dispose();
+  }
+
+  void onScroll() {
+    if (!scrollController.hasClients) return;
+    final p = scrollController.position;
+    final away = p.maxScrollExtent - p.pixels > 200;
+    if (showScrollDown.value != away) showScrollDown.value = away;
   }
 
   // ---------------------------------------------------------------
@@ -586,6 +978,7 @@ class _AiChatPageState extends State<AiChatPage> {
     return showModalBottomSheet<ImageSource>(
       context: context,
       backgroundColor: const Color(0xff111111),
+      constraints: const BoxConstraints(maxWidth: contentMaxWidth),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -630,14 +1023,29 @@ class _AiChatPageState extends State<AiChatPage> {
     if (source == null || !mounted) return;
 
     try {
-      final picked = await picker.pickImage(
-        source: source,
-        maxWidth: 1024,
-        imageQuality: 70,
-      );
-      if (picked == null) return;
+      Uint8List bytes;
+      String mime;
 
-      final bytes = await picked.readAsBytes();
+      if (kIsWeb && source == ImageSource.camera) {
+        // Di web, image_picker tidak bisa membuka kamera. Pakai dialog kamera sendiri.
+        final shot = await showDialog<Uint8List>(
+          context: context,
+          barrierDismissible: false,
+          builder: (_) => const _WebCameraDialog(),
+        );
+        if (shot == null || !mounted) return;
+        bytes = shot;
+        mime = 'image/jpeg';
+      } else {
+        final picked = await picker.pickImage(
+          source: source,
+          maxWidth: 1024,
+          imageQuality: 70,
+        );
+        if (picked == null) return;
+        bytes = await picked.readAsBytes();
+        mime = mimeFromName(picked.name);
+      }
 
       if (bytes.length > 4 * 1024 * 1024) {
         showSnack("Foto terlalu besar. Maksimal 4 MB.");
@@ -647,7 +1055,7 @@ class _AiChatPageState extends State<AiChatPage> {
       if (!mounted) return;
       setState(() {
         pendingImage = bytes;
-        pendingMime = mimeFromName(picked.name);
+        pendingMime = mime;
       });
     } catch (e) {
       debugPrint(e.toString());
@@ -667,10 +1075,18 @@ class _AiChatPageState extends State<AiChatPage> {
     if ((text.isEmpty && image == null) || isSending) return;
 
     if (text.isEmpty) {
-      text = "Tolong beri rekomendasi gaya rambut yang cocok dari foto ini.";
+      text =
+          "Please recommend a suitable hairstyle from this photo. "
+          "(Tolong beri rekomendasi gaya rambut yang cocok dari foto ini.)";
     }
 
-    final userMsg = _ChatMessage('user', text, image: image, imageMime: mime);
+    final userMsg = _ChatMessage(
+      'user',
+      text,
+      image: image,
+      imageMime: mime,
+      animateIn: true,
+    );
 
     setState(() {
       messages.add(userMsg);
@@ -715,6 +1131,7 @@ class _AiChatPageState extends State<AiChatPage> {
       suggestion: suggestion,
       quickReplies: quickReplies,
       shouldAnimate: !isError,
+      animateIn: true,
     );
     setState(() => messages.add(m));
     if (!isError) persist(m);
@@ -797,8 +1214,9 @@ class _AiChatPageState extends State<AiChatPage> {
           : "Asisten sedang bermasalah (kode ${e.status}). Coba lagi nanti.";
       addModelMessage(msg, isError: true);
       // Kuota dikembalikan server saat error, sinkronkan tampilan
-      if (!(details is Map && details['error'] == 'quota_exceeded'))
+      if (!(details is Map && details['error'] == 'quota_exceeded')) {
         loadQuota();
+      }
     } catch (e) {
       debugPrint(e.toString());
       addModelMessage(
@@ -887,84 +1305,53 @@ class _AiChatPageState extends State<AiChatPage> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView.builder(
-              controller: scrollController,
-              padding: const EdgeInsets.all(16),
-              itemCount: messages.length,
-              itemBuilder: (context, index) => messageItem(index),
-            ),
-          ),
-
-          if (messages.length == 1 && pendingImage == null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: suggestions.map((s) => quickChip(s)).toList(),
-              ),
-            ),
-
-          if (isSending)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Row(
-                children: [
-                  SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: primary,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    "Asisten sedang mengetik...",
-                    style: GoogleFonts.poppins(
-                      color: Colors.white54,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          // Pratinjau foto yang akan dikirim
-          if (pendingImage != null)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
+      // Seluruh konten dipusatkan & dibatasi lebarnya (AppBar tetap full width)
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: contentMaxWidth),
+          child: Column(
+            children: [
+              Expanded(
                 child: Stack(
-                  clipBehavior: Clip.none,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.memory(
-                        pendingImage!,
-                        height: 80,
-                        fit: BoxFit.cover,
-                      ),
+                    ListView.builder(
+                      controller: scrollController,
+                      // 24 di bawah: baris aksi pesan terakhir tidak terpotong
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                      itemCount: messages.length + (isSending ? 1 : 0),
+                      itemBuilder: (context, index) {
+                        if (index == messages.length) return typingItem();
+                        return messageItem(index);
+                      },
                     ),
                     Positioned(
-                      top: -8,
-                      right: -8,
-                      child: GestureDetector(
-                        onTap: () => setState(() {
-                          pendingImage = null;
-                          pendingMime = null;
-                        }),
-                        child: const CircleAvatar(
-                          radius: 10,
-                          backgroundColor: Colors.redAccent,
-                          child: Icon(
-                            Icons.close,
-                            size: 12,
-                            color: Colors.white,
+                      right: 16,
+                      bottom: 12,
+                      child: ValueListenableBuilder<bool>(
+                        valueListenable: showScrollDown,
+                        builder: (context, show, _) => AnimatedScale(
+                          scale: show ? 1 : 0,
+                          duration: const Duration(milliseconds: 160),
+                          curve: Curves.easeOut,
+                          child: IgnorePointer(
+                            ignoring: !show,
+                            child: FloatingActionButton.small(
+                              heroTag: 'ai_chat_scroll_down',
+                              tooltip: "Ke pesan terbaru",
+                              elevation: 2,
+                              backgroundColor: const Color(0xff171717),
+                              shape: CircleBorder(
+                                side: BorderSide(
+                                  color: primary.withOpacity(0.5),
+                                ),
+                              ),
+                              onPressed: scrollToBottom,
+                              child: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                color: primary,
+                              ),
+                            ),
                           ),
                         ),
                       ),
@@ -972,75 +1359,135 @@ class _AiChatPageState extends State<AiChatPage> {
                   ],
                 ),
               ),
-            ),
 
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 4, 16, 12),
-              child: Row(
-                children: [
-                  IconButton(
-                    tooltip: "Kirim foto",
-                    icon: Icon(Icons.image_outlined, color: primary),
-                    onPressed: isSending ? null : attachPhoto,
+              if (messages.length == 1 && pendingImage == null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: suggestions.map((s) => quickChip(s)).toList(),
                   ),
-                  Expanded(
-                    child: TextField(
-                      controller: controller,
-                      maxLength: 500,
-                      minLines: 1,
-                      maxLines: 3,
-                      textInputAction: TextInputAction.send,
-                      onSubmitted: send,
-                      style: GoogleFonts.poppins(
-                        color: Colors.white,
-                        fontSize: 13,
-                      ),
-                      decoration: InputDecoration(
-                        counterText: "",
-                        hintText: pendingImage != null
-                            ? "Tambahkan keterangan (opsional)..."
-                            : "Tulis pertanyaan...",
-                        hintStyle: const TextStyle(color: Colors.white54),
-                        filled: true,
-                        fillColor: const Color(0xff131313),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide(
-                            color: Colors.white.withOpacity(0.15),
+                ),
+
+              // Pratinjau foto yang akan dikirim
+              if (pendingImage != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () => openImage(pendingImage!),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.memory(
+                                pendingImage!,
+                                height: 80,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
                           ),
                         ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(24),
-                          borderSide: BorderSide(
-                            color: Colors.white.withOpacity(0.15),
+                        Positioned(
+                          top: -8,
+                          right: -8,
+                          child: GestureDetector(
+                            onTap: () => setState(() {
+                              pendingImage = null;
+                              pendingMime = null;
+                            }),
+                            child: const CircleAvatar(
+                              radius: 10,
+                              backgroundColor: Colors.redAccent,
+                              child: Icon(
+                                Icons.close,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              SafeArea(
+                top: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 16, 12),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        tooltip: "Kirim foto",
+                        icon: Icon(Icons.image_outlined, color: primary),
+                        onPressed: isSending ? null : attachPhoto,
+                      ),
+                      Expanded(
+                        child: TextField(
+                          controller: controller,
+                          maxLength: 500,
+                          minLines: 1,
+                          maxLines: 3,
+                          textInputAction: TextInputAction.send,
+                          onSubmitted: send,
+                          style: GoogleFonts.poppins(
+                            color: Colors.white,
+                            fontSize: 13,
+                          ),
+                          decoration: InputDecoration(
+                            counterText: "",
+                            hintText: pendingImage != null
+                                ? "Tambahkan keterangan (opsional)..."
+                                : "Tulis pertanyaan...",
+                            hintStyle: const TextStyle(color: Colors.white54),
+                            filled: true,
+                            fillColor: const Color(0xff131313),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 12,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(24),
+                              borderSide: BorderSide(
+                                color: Colors.white.withOpacity(0.15),
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(24),
+                              borderSide: BorderSide(
+                                color: Colors.white.withOpacity(0.15),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  CircleAvatar(
-                    backgroundColor: primary,
-                    child: IconButton(
-                      icon: const Icon(
-                        Icons.send_rounded,
-                        color: Colors.white,
-                        size: 20,
+                      const SizedBox(width: 8),
+                      CircleAvatar(
+                        backgroundColor: primary,
+                        child: IconButton(
+                          icon: const Icon(
+                            Icons.send_rounded,
+                            color: Colors.white,
+                            size: 20,
+                          ),
+                          onPressed: isSending
+                              ? null
+                              : () => send(controller.text),
+                        ),
                       ),
-                      onPressed: isSending ? null : () => send(controller.text),
-                    ),
+                    ],
                   ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -1057,78 +1504,223 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
+  // Pratinjau foto layar penuh (bisa di-zoom)
+  void openImage(Uint8List bytes) {
+    showDialog(
+      context: context,
+      barrierColor: Colors.black87,
+      builder: (ctx) => Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: EdgeInsets.zero,
+        child: SizedBox.expand(
+          child: Stack(
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () => Navigator.pop(ctx),
+                  child: const SizedBox.expand(),
+                ),
+              ),
+              Center(
+                child: InteractiveViewer(
+                  minScale: 1,
+                  maxScale: 4,
+                  child: Image.memory(
+                    bytes,
+                    fit: BoxFit.contain,
+                    width: double.infinity,
+                    height: double.infinity,
+                  ),
+                ),
+              ),
+              Positioned(
+                top: 12,
+                right: 12,
+                child: SafeArea(
+                  child: IconButton(
+                    tooltip: "Tutup",
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black54,
+                    ),
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget assistantAvatar({bool error = false}) {
+    final color = error ? Colors.redAccent : primary;
+
+    Widget iconFallback() => Icon(
+      error ? Icons.error_outline : assistantAvatarIcon,
+      size: avatarSize * 0.5,
+      color: color,
+    );
+
+    final useImage = !error && assistantAvatarAsset != null;
+
+    return Container(
+      width: avatarSize,
+      height: avatarSize,
+      margin: const EdgeInsets.only(top: 2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color.withOpacity(0.15),
+        border: Border.all(color: color.withOpacity(0.5)),
+      ),
+      child: useImage
+          ? ClipOval(
+              child: Image.asset(
+                assistantAvatarAsset!,
+                width: avatarSize,
+                height: avatarSize,
+                fit: BoxFit.cover,
+                // Jika file tidak ditemukan, otomatis kembali ke ikon
+                errorBuilder: (_, __, ___) => Center(child: iconFallback()),
+              ),
+            )
+          : Center(child: iconFallback()),
+    );
+  }
+
+  // Bubble "sedang mengetik" dengan tiga titik beranimasi
+  Widget typingItem() {
+    return _FadeSlideIn(
+      key: const ValueKey('typing-indicator'),
+      animate: true,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              assistantAvatar(),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 15,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xff171717),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: Colors.white12),
+                ),
+                child: const _TypingDots(color: Colors.white54),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget messageItem(int index) {
     final m = messages[index];
     final isUser = m.role == 'user';
     final isGreeting = index == 0;
     final isLast = index == messages.length - 1;
 
-    return Align(
-      alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-      child: Column(
-        crossAxisAlignment: isUser
-            ? CrossAxisAlignment.end
-            : CrossAxisAlignment.start,
-        children: [
-          if (m.image != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(16),
-                child: Image.memory(m.image!, width: 200, fit: BoxFit.cover),
+    final column = Column(
+      crossAxisAlignment: isUser
+          ? CrossAxisAlignment.end
+          : CrossAxisAlignment.start,
+      children: [
+        if (m.image != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: MouseRegion(
+              cursor: SystemMouseCursors.click,
+              child: GestureDetector(
+                onTap: () => openImage(m.image!),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: Image.memory(
+                    m.image!,
+                    width: math.min(220, bubbleMax),
+                    fit: BoxFit.cover,
+                  ),
+                ),
               ),
-            )
-          else if (m.hadImage)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: const Color(0xff171717),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.white12),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(
-                      Icons.image_not_supported_outlined,
-                      size: 14,
+            ),
+          )
+        else if (m.hadImage)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xff171717),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.image_not_supported_outlined,
+                    size: 14,
+                    color: Colors.white54,
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    "Foto (tidak disimpan)",
+                    style: GoogleFonts.poppins(
                       color: Colors.white54,
+                      fontSize: 11,
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      "Foto (tidak disimpan)",
-                      style: GoogleFonts.poppins(
-                        color: Colors.white54,
-                        fontSize: 11,
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
-          bubble(m, isUser),
-          if (m.suggestion != null) suggestionCard(m.suggestion!),
-          if (!isGreeting) actionRow(m, index, isUser, isLast),
-          if (!isUser &&
-              isLast &&
-              !isSending &&
-              !m.isError &&
-              m.quickReplies.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4, bottom: 4),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: m.quickReplies.map((q) => quickChip(q)).toList(),
-              ),
+          ),
+        bubble(m, isUser),
+        if (m.suggestion != null) suggestionCard(m.suggestion!),
+        if (!isGreeting) actionRow(m, index, isUser, isLast),
+        if (!isUser &&
+            isLast &&
+            !isSending &&
+            !m.isError &&
+            m.quickReplies.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 4),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: m.quickReplies.map((q) => quickChip(q)).toList(),
             ),
-          const SizedBox(height: 10),
-        ],
+          ),
+        const SizedBox(height: 10),
+      ],
+    );
+
+    return _FadeSlideIn(
+      key: ObjectKey(m),
+      animate: m.animateIn,
+      onDone: () => m.animateIn = false,
+      child: Align(
+        alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
+        child: isUser
+            ? column
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  assistantAvatar(error: m.isError),
+                  const SizedBox(width: 8),
+                  Flexible(child: column),
+                ],
+              ),
       ),
     );
   }
@@ -1150,11 +1742,14 @@ class _AiChatPageState extends State<AiChatPage> {
       ),
     );
 
+    final maxW = assistantMax;
+
     return Container(
       margin: const EdgeInsets.only(top: 8),
       padding: const EdgeInsets.all(12),
       constraints: BoxConstraints(
-        maxWidth: MediaQuery.of(context).size.width * 0.78,
+        minWidth: math.min(240, maxW),
+        maxWidth: maxW,
       ),
       decoration: BoxDecoration(
         color: const Color(0xff131313),
@@ -1295,11 +1890,23 @@ class _AiChatPageState extends State<AiChatPage> {
       height: 1.5,
     );
 
+    final Widget content;
+    if (m.isError) {
+      content = SelectableText(m.text, style: baseStyle);
+    } else if (isUser) {
+      content = SelectableText(m.text, style: baseStyle);
+    } else {
+      content = _TypewriterText(
+        spans: formatSpans(m.text, baseStyle),
+        animate: m.shouldAnimate,
+        onTick: followScroll,
+        onDone: () => m.shouldAnimate = false,
+      );
+    }
+
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      constraints: BoxConstraints(
-        maxWidth: MediaQuery.of(context).size.width * 0.78,
-      ),
+      constraints: BoxConstraints(maxWidth: isUser ? bubbleMax : assistantMax),
       decoration: BoxDecoration(
         color: isUser
             ? primary
@@ -1311,14 +1918,7 @@ class _AiChatPageState extends State<AiChatPage> {
             ? null
             : Border.all(color: m.isError ? Colors.redAccent : Colors.white12),
       ),
-      child: isUser
-          ? SelectableText(m.text, style: baseStyle)
-          : _TypewriterText(
-              spans: formatSpans(m.text, baseStyle),
-              animate: m.shouldAnimate,
-              onTick: followScroll,
-              onDone: () => m.shouldAnimate = false,
-            ),
+      child: content,
     );
   }
 }
