@@ -276,7 +276,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                   ),
                 ),
                 const SizedBox(height: 18),
-                ...latestBookings.map((e) => bookingItem(e)).toList(),
+                ...latestBookings.map((e) => bookingItem(e)),
               ],
             ),
           ),

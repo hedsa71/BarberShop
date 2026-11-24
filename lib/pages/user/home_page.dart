@@ -130,6 +130,34 @@ class _HomePageState extends State<HomePage> {
     return h * 60 + m;
   }
 
+  // Mengisi form dari rekomendasi Asisten AI
+  void _applyAiSuggestion(AiSuggestion s) {
+    final layananValid =
+        s.layananNama != null &&
+        layananList.any((e) => e['nama_layanan']?.toString() == s.layananNama);
+    final tukangValid =
+        s.tukangNama != null &&
+        tukangCukurList.any(
+          (e) => e['nama_tukang_cukur']?.toString() == s.tukangNama,
+        );
+
+    if (!layananValid && !tukangValid) return;
+
+    setState(() {
+      if (layananValid) selectedService = s.layananNama;
+      if (tukangValid) selectedBarber = s.tukangNama;
+      selectedTime = null; // slot waktu tergantung layanan dan tukang
+    });
+
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+          "Form diisi dari rekomendasi asisten. Tinggal pilih tempat, tanggal, dan waktu.",
+        ),
+      ),
+    );
+  }
+
   // Fungsi untuk memproses booking ke Supabase
   void prosesBooking() async {
     debugPrint("=== prosesBooking() called ===");
@@ -527,11 +555,12 @@ class _HomePageState extends State<HomePage> {
       floatingActionButton: FloatingActionButton(
         backgroundColor: primaryBlue,
         tooltip: "Tanya Asisten",
-        onPressed: () {
-          Navigator.push(
+        onPressed: () async {
+          final s = await Navigator.push<AiSuggestion>(
             context,
             MaterialPageRoute(builder: (context) => const AiChatPage()),
           );
+          if (s != null && mounted) _applyAiSuggestion(s);
         },
         child: const Icon(Icons.auto_awesome, color: Colors.white),
       ),

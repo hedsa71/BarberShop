@@ -256,7 +256,7 @@ class _AdminBookingPageState extends State<AdminBookingPage> {
                     const SizedBox(height: 18),
 
                     DropdownButtonFormField<String>(
-                      value: booking['status']
+                      initialValue: booking['status']
                               ?.toString() ??
                           "Menunggu",
                       decoration:
