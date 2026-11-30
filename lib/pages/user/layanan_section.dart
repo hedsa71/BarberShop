@@ -15,18 +15,25 @@ class LayananSection extends StatelessWidget {
     required this.onSelected,
   });
 
+  static const Color _blue = Color(0xff2DB7F5);
+
   IconData _iconForLayanan(String nama) {
     final lower = nama.toLowerCase();
     if (lower.contains('color') || lower.contains('warna')) {
-      return Icons.brush;
+      return Icons.brush_rounded;
+    }
+    if (lower.contains('perm') || lower.contains('curly')) {
+      return Icons.waves_rounded;
+    }
+    if (lower.contains('anak') || lower.contains('kid')) {
+      return Icons.child_care_rounded;
     }
     return Icons.content_cut;
   }
 
   String _formatHarga(dynamic harga) {
     final n = int.tryParse(harga.toString()) ?? 0;
-    final digits = n.toString();
-    final formatted = digits.replaceAllMapped(
+    final formatted = n.toString().replaceAllMapped(
       RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
       (m) => '${m[1]}.',
     );
@@ -35,8 +42,6 @@ class LayananSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const primaryBlue = Color(0xff2DB7F5);
-
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(
@@ -44,61 +49,80 @@ class LayananSection extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(width: 3, height: 16, color: primaryBlue),
-              const SizedBox(width: 8),
+              Container(
+                width: 4,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: _blue,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(width: 10),
               Text(
-                "PILIH LAYANAN",
+                "Pilih Layanan",
                 style: GoogleFonts.poppins(
                   color: Colors.white,
-                  fontSize: 14,
+                  fontSize: 17,
                   fontWeight: FontWeight.bold,
                 ),
               ),
             ],
           ),
+          const SizedBox(height: 4),
           Text(
-            "Pilih layanan barber, tanggal dan waktu yang tersedia",
-            style: GoogleFonts.poppins(color: Colors.white54, fontSize: 11),
+            "Geser untuk melihat semua layanan, lalu ketuk untuk memilih.",
+            style: GoogleFonts.poppins(color: Colors.white54, fontSize: 11.5),
           ),
           const SizedBox(height: 16),
-
           if (isLoading)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: CircularProgressIndicator(color: primaryBlue),
-              ),
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 30),
+              child: Center(child: CircularProgressIndicator(color: _blue)),
             )
           else if (layananList.isEmpty)
-            Text(
-              "Belum ada layanan tersedia",
-              style: GoogleFonts.poppins(color: Colors.white54, fontSize: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: const Color(0xff131313),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.inbox_outlined, color: Colors.white38),
+                  const SizedBox(width: 12),
+                  Text(
+                    "Belum ada layanan tersedia",
+                    style: GoogleFonts.poppins(
+                      color: Colors.white54,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ),
             )
           else
             SizedBox(
-              height: 148,
+              height: 176,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.none,
+                padding: const EdgeInsets.symmetric(vertical: 4),
                 itemCount: layananList.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                separatorBuilder: (_, __) => const SizedBox(width: 12),
                 itemBuilder: (context, index) {
                   final item = layananList[index];
                   final title = item['nama_layanan']?.toString() ?? '-';
-                  final harga = _formatHarga(item['harga']);
-                  final durasiValue = item['durasi'];
-                  final duration = durasiValue == null
-                      ? '-'
-                      : '$durasiValue Menit';
-                  final icon = _iconForLayanan(title);
-
+                  final durasi = item['durasi'];
                   return SizedBox(
-                    width: 130,
+                    width: 142,
                     child: _buildServiceCard(
-                      title,
-                      duration,
-                      harga,
-                      icon,
-                      selectedService == title ? primaryBlue : Colors.white12,
+                      title: title,
+                      duration: durasi == null ? '-' : '$durasi Menit',
+                      price: _formatHarga(item['harga']),
+                      icon: _iconForLayanan(title),
+                      selected: selectedService == title,
                     ),
                   );
                 },
@@ -109,46 +133,118 @@ class LayananSection extends StatelessWidget {
     );
   }
 
-  Widget _buildServiceCard(
-    String title,
-    String duration,
-    String price,
-    IconData icon,
-    Color borderColor,
-  ) {
+  Widget _buildServiceCard({
+    required String title,
+    required String duration,
+    required String price,
+    required IconData icon,
+    required bool selected,
+  }) {
     return GestureDetector(
       onTap: () => onSelected(title),
-      child: Container(
-        padding: const EdgeInsets.all(14),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
         decoration: BoxDecoration(
-          color: const Color(0xff131313),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: borderColor, width: 1.5),
+          gradient: selected
+              ? LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [_blue.withOpacity(0.18), const Color(0xff131313)],
+                )
+              : null,
+          color: selected ? null : const Color(0xff131313),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected ? _blue : Colors.white12,
+            width: selected ? 1.6 : 1,
+          ),
+          boxShadow: selected
+              ? [
+                  BoxShadow(
+                    color: _blue.withOpacity(0.25),
+                    blurRadius: 16,
+                    offset: const Offset(0, 4),
+                  ),
+                ]
+              : null,
         ),
         child: Column(
           children: [
-            Icon(icon, color: const Color(0xff2DB7F5), size: 28),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: GoogleFonts.poppins(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.bold,
+            Align(
+              alignment: Alignment.topRight,
+              child: SizedBox(
+                height: 0,
+                child: selected
+                    ? const OverflowBox(
+                        maxHeight: 20,
+                        alignment: Alignment.topRight,
+                        child: Icon(
+                          Icons.check_circle_rounded,
+                          color: _blue,
+                          size: 18,
+                        ),
+                      )
+                    : null,
               ),
             ),
-            Text(
-              duration,
-              style: GoogleFonts.poppins(color: Colors.white54, fontSize: 10),
+            Container(
+              width: 46,
+              height: 46,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: _blue.withOpacity(selected ? 0.25 : 0.12),
+              ),
+              child: Icon(icon, color: _blue, size: 22),
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
+            Expanded(
+              child: Center(
+                child: Text(
+                  title,
+                  maxLines: 2,
+                  textAlign: TextAlign.center,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.poppins(
+                    color: Colors.white,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.bold,
+                    height: 1.25,
+                  ),
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.white.withOpacity(0.06),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.timelapse_rounded,
+                    size: 11,
+                    color: Colors.white54,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    duration,
+                    style: GoogleFonts.poppins(
+                      color: Colors.white54,
+                      fontSize: 10,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
             Text(
               price,
               style: GoogleFonts.poppins(
-                color: Colors.white,
-                fontSize: 11,
+                color: _blue,
+                fontSize: 12.5,
                 fontWeight: FontWeight.bold,
               ),
             ),

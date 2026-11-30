@@ -66,6 +66,30 @@ class AiSuggestion {
   };
 }
 
+/// Foto contoh gaya rambut dari katalog (URL publik Supabase Storage).
+class StylePhoto {
+  final String nama;
+  final String url;
+
+  const StylePhoto({required this.nama, required this.url});
+
+  factory StylePhoto.fromJson(Map<String, dynamic> j) => StylePhoto(
+    nama: j['nama']?.toString() ?? '',
+    url: j['url']?.toString() ?? '',
+  );
+
+  Map<String, dynamic> toJson() => {'nama': nama, 'url': url};
+
+  static List<StylePhoto> listFrom(dynamic raw) {
+    if (raw is! List) return const [];
+    return raw
+        .whereType<Map>()
+        .map((e) => StylePhoto.fromJson(Map<String, dynamic>.from(e)))
+        .where((p) => p.nama.isNotEmpty && p.url.startsWith('http'))
+        .toList();
+  }
+}
+
 class _ChatMessage {
   final String role; // 'user' atau 'model'
   final String text;
@@ -75,11 +99,13 @@ class _ChatMessage {
   final bool hadImage; // foto pernah dikirim tapi tidak disimpan (riwayat lama)
   final AiSuggestion? suggestion;
   final List<String> quickReplies;
+  final List<StylePhoto> stylePhotos;
 
   int? dbId;
   int rating = 0; // 1 = suka, -1 = tidak suka
   bool shouldAnimate;
   bool animateIn; // true = pesan baru, jalankan animasi muncul sekali
+  DateTime? createdAt; // dipakai untuk pemisah tanggal
 
   _ChatMessage(
     this.role,
@@ -90,8 +116,10 @@ class _ChatMessage {
     this.hadImage = false,
     this.suggestion,
     this.quickReplies = const [],
+    this.stylePhotos = const [],
     this.shouldAnimate = false,
     this.animateIn = false,
+    this.createdAt,
     this.dbId,
   });
 }
@@ -179,6 +207,15 @@ class _TypewriterTextState extends State<_TypewriterText> {
       TextSpan(children: _truncateSpans(widget.spans, _shown)),
     );
   }
+}
+
+/// Kartu saran di tampilan awal. [query] kosong = buka pemilih foto.
+class _Starter {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final String query;
+  const _Starter(this.icon, this.title, this.subtitle, this.query);
 }
 
 // ===================================================================
@@ -307,6 +344,34 @@ class _TypingDotsState extends State<_TypingDots>
   }
 }
 
+/// Panduan oval wajah di atas preview kamera (hanya tampilan, tidak ikut tersimpan di foto).
+class _FaceGuidePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final oval = Rect.fromCenter(
+      center: Offset(size.width / 2, size.height * 0.5),
+      width: size.width * 0.54,
+      height: size.height * 0.8,
+    );
+    final mask = Path.combine(
+      PathOperation.difference,
+      Path()..addRect(Offset.zero & size),
+      Path()..addOval(oval),
+    );
+    canvas.drawPath(mask, Paint()..color = Colors.black.withOpacity(0.3));
+    canvas.drawOval(
+      oval,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5
+        ..color = Colors.white.withOpacity(0.85),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
 // ===================================================================
 // Kamera untuk Web (getUserMedia lewat package camera)
 // ===================================================================
@@ -328,6 +393,8 @@ class _WebCameraDialogState extends State<_WebCameraDialog> {
   int _index = 0;
   String? _error;
   bool _capturing = false;
+  Timer? _timer;
+  int? _count; // hitung mundur (3, 2, 1) sebelum foto diambil
 
   @override
   void initState() {
@@ -337,6 +404,7 @@ class _WebCameraDialogState extends State<_WebCameraDialog> {
 
   @override
   void dispose() {
+    _timer?.cancel();
     _controller?.dispose();
     super.dispose();
   }
@@ -408,6 +476,31 @@ class _WebCameraDialogState extends State<_WebCameraDialog> {
     await _start();
   }
 
+  void _startCountdown() {
+    final c = _controller;
+    if (c == null || !c.value.isInitialized || _capturing) return;
+    if (_count != null) {
+      _timer?.cancel();
+      setState(() => _count = null);
+      return;
+    }
+    setState(() => _count = 3);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      final n = (_count ?? 1) - 1;
+      if (n <= 0) {
+        t.cancel();
+        setState(() => _count = null);
+        _capture();
+      } else {
+        setState(() => _count = n);
+      }
+    });
+  }
+
   Future<void> _capture() async {
     final c = _controller;
     if (c == null || !c.value.isInitialized || _capturing) return;
@@ -469,7 +562,49 @@ class _WebCameraDialogState extends State<_WebCameraDialog> {
         borderRadius: BorderRadius.circular(12),
         child: AspectRatio(
           aspectRatio: c.value.aspectRatio,
-          child: CameraPreview(c),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CameraPreview(c),
+              IgnorePointer(child: CustomPaint(painter: _FaceGuidePainter())),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 10,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Text(
+                      "Hadap depan • cahaya terang • lepas topi",
+                      style: GoogleFonts.poppins(
+                        color: Colors.white,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (_count != null)
+                Center(
+                  child: Text(
+                    '$_count',
+                    style: GoogleFonts.poppins(
+                      color: Colors.white,
+                      fontSize: 72,
+                      fontWeight: FontWeight.bold,
+                      shadows: [Shadow(blurRadius: 14, color: Colors.black54)],
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       );
     }
@@ -506,11 +641,33 @@ class _WebCameraDialogState extends State<_WebCameraDialog> {
                     child: const Text("Batal"),
                   ),
                   if (ready)
-                    FilledButton.icon(
-                      style: FilledButton.styleFrom(backgroundColor: _primary),
-                      onPressed: _capturing ? null : _capture,
-                      icon: const Icon(Icons.photo_camera, size: 18),
-                      label: const Text("Ambil"),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        IconButton(
+                          tooltip: _count != null
+                              ? "Batalkan timer"
+                              : "Timer 3 detik",
+                          onPressed: _capturing ? null : _startCountdown,
+                          color: _primary,
+                          icon: Icon(
+                            _count != null
+                                ? Icons.timer_off_outlined
+                                : Icons.timer_outlined,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        FilledButton.icon(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: _primary,
+                          ),
+                          onPressed: (_capturing || _count != null)
+                              ? null
+                              : _capture,
+                          icon: const Icon(Icons.photo_camera, size: 18),
+                          label: const Text("Ambil"),
+                        ),
+                      ],
                     ),
                   IconButton(
                     tooltip: "Ganti kamera",
@@ -553,6 +710,22 @@ class _AiChatPageState extends State<AiChatPage> {
   final scrollController = ScrollController();
   final ImagePicker picker = ImagePicker();
 
+  // Enter = kirim, Shift+Enter = baris baru (keyboard fisik / web)
+  late final FocusNode inputFocus = FocusNode(onKeyEvent: handleInputKey);
+
+  KeyEventResult handleInputKey(FocusNode node, KeyEvent event) {
+    final isEnter =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (isEnter &&
+        event is KeyDownEvent &&
+        !HardwareKeyboard.instance.isShiftPressed) {
+      if (!isSending) send(controller.text);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
   // Lebar maksimal area konten (agar rapi di web / tablet)
   static const double contentMaxWidth = 760;
 
@@ -567,7 +740,7 @@ class _AiChatPageState extends State<AiChatPage> {
   // ---------------------------------------------------------------
   // Isi dengan path gambar (logo/foto maskot) untuk memakai gambar,
   // contoh: 'assets/images/hayvan_logo.png'. Biarkan null untuk memakai ikon.
-  static const String? assistantAvatarAsset = 'assets/images/hayvan_logo.png';
+  static const String? assistantAvatarAsset = 'assets/images/hayvan_avatar.png';
 
   // Ikon yang dipakai jika gambar tidak diisi. Alternatif lain:
   // Icons.content_cut_rounded, Icons.face_retouching_natural,
@@ -597,11 +770,32 @@ class _AiChatPageState extends State<AiChatPage> {
   Uint8List? pendingImage;
   String? pendingMime;
 
-  static const List<String> suggestions = [
-    "Layanan apa saja yang ada?",
-    "Siapa yang jago Curly Perm?",
-    "Aku wajah bulat, cocok gaya rambut apa?",
-    "Ada jadwal kosong hari ini?",
+  // Kartu saran di tampilan awal (query kosong = buka pemilih foto)
+  static const List<_Starter> starters = [
+    _Starter(
+      Icons.content_cut_rounded,
+      "Layanan & harga",
+      "Lihat semua layanan kami",
+      "Layanan apa saja yang ada?",
+    ),
+    _Starter(
+      Icons.face_retouching_natural,
+      "Saran gaya rambut",
+      "Sesuai bentuk wajahmu",
+      "Aku wajah bulat, cocok gaya rambut apa?",
+    ),
+    _Starter(
+      Icons.event_available_rounded,
+      "Jadwal kosong",
+      "Cek slot hari ini",
+      "Ada jadwal kosong hari ini?",
+    ),
+    _Starter(
+      Icons.photo_camera_outlined,
+      "Kirim foto",
+      "Dicarikan gaya yang cocok",
+      "",
+    ),
   ];
 
   @override
@@ -616,6 +810,7 @@ class _AiChatPageState extends State<AiChatPage> {
   void dispose() {
     scrollController.removeListener(onScroll);
     showScrollDown.dispose();
+    inputFocus.dispose();
     controller.dispose();
     scrollController.dispose();
     super.dispose();
@@ -756,6 +951,10 @@ class _AiChatPageState extends State<AiChatPage> {
           hadImage: r['had_image'] == true,
           suggestion: sug,
           quickReplies: qr,
+          stylePhotos: StylePhoto.listFrom(meta?['style_photos']),
+          createdAt: DateTime.tryParse(
+            r['created_at']?.toString() ?? '',
+          )?.toLocal(),
           dbId: r['id'] as int?,
         );
       }).toList();
@@ -783,6 +982,7 @@ class _AiChatPageState extends State<AiChatPage> {
               'meta': {
                 'suggestion': m.suggestion?.toJson(),
                 'quick_replies': m.quickReplies,
+                'style_photos': m.stylePhotos.map((p) => p.toJson()).toList(),
               },
           })
           .select('id')
@@ -1086,6 +1286,7 @@ class _AiChatPageState extends State<AiChatPage> {
       image: image,
       imageMime: mime,
       animateIn: true,
+      createdAt: DateTime.now(),
     );
 
     setState(() {
@@ -1094,6 +1295,8 @@ class _AiChatPageState extends State<AiChatPage> {
       pendingMime = null;
     });
     controller.clear();
+    HapticFeedback.lightImpact();
+    inputFocus.requestFocus();
 
     persist(userMsg);
     await requestReply(userMsg, messages.length - 1);
@@ -1122,6 +1325,7 @@ class _AiChatPageState extends State<AiChatPage> {
     bool isError = false,
     AiSuggestion? suggestion,
     List<String> quickReplies = const [],
+    List<StylePhoto> stylePhotos = const [],
   }) {
     if (!mounted) return;
     final m = _ChatMessage(
@@ -1130,10 +1334,13 @@ class _AiChatPageState extends State<AiChatPage> {
       isError: isError,
       suggestion: suggestion,
       quickReplies: quickReplies,
+      stylePhotos: stylePhotos,
       shouldAnimate: !isError,
       animateIn: true,
+      createdAt: DateTime.now(),
     );
     setState(() => messages.add(m));
+    HapticFeedback.selectionClick();
     if (!isError) persist(m);
   }
 
@@ -1197,6 +1404,7 @@ class _AiChatPageState extends State<AiChatPage> {
           isError: reply == null,
           suggestion: sug,
           quickReplies: qr,
+          stylePhotos: StylePhoto.listFrom(data['style_photos']),
         );
       } else {
         addModelMessage(
@@ -1306,186 +1514,396 @@ class _AiChatPageState extends State<AiChatPage> {
         ],
       ),
       // Seluruh konten dipusatkan & dibatasi lebarnya (AppBar tetap full width)
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: contentMaxWidth),
-          child: Column(
-            children: [
-              Expanded(
-                child: Stack(
-                  children: [
-                    ListView.builder(
-                      controller: scrollController,
-                      // 24 di bawah: baris aksi pesan terakhir tidak terpotong
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                      itemCount: messages.length + (isSending ? 1 : 0),
-                      itemBuilder: (context, index) {
-                        if (index == messages.length) return typingItem();
-                        return messageItem(index);
-                      },
-                    ),
-                    Positioned(
-                      right: 16,
-                      bottom: 12,
-                      child: ValueListenableBuilder<bool>(
-                        valueListenable: showScrollDown,
-                        builder: (context, show, _) => AnimatedScale(
-                          scale: show ? 1 : 0,
-                          duration: const Duration(milliseconds: 160),
-                          curve: Curves.easeOut,
-                          child: IgnorePointer(
-                            ignoring: !show,
-                            child: FloatingActionButton.small(
-                              heroTag: 'ai_chat_scroll_down',
-                              tooltip: "Ke pesan terbaru",
-                              elevation: 2,
-                              backgroundColor: const Color(0xff171717),
-                              shape: CircleBorder(
-                                side: BorderSide(
-                                  color: primary.withOpacity(0.5),
+      body: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xff0D0D0D), Color(0xff0A1219)],
+          ),
+        ),
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: contentMaxWidth),
+            child: Column(
+              children: [
+                Expanded(
+                  child: Stack(
+                    children: [
+                      if (isEmptyChat)
+                        welcomeView()
+                      else
+                        ListView.builder(
+                          controller: scrollController,
+                          // 24 di bawah: baris aksi pesan terakhir tidak terpotong
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
+                          itemCount: messages.length + (isSending ? 1 : 0),
+                          itemBuilder: (context, index) {
+                            if (index == messages.length) return typingItem();
+                            return messageItem(index);
+                          },
+                        ),
+                      Positioned(
+                        right: 16,
+                        bottom: 12,
+                        child: ValueListenableBuilder<bool>(
+                          valueListenable: showScrollDown,
+                          builder: (context, show, _) => AnimatedScale(
+                            scale: show ? 1 : 0,
+                            duration: const Duration(milliseconds: 160),
+                            curve: Curves.easeOut,
+                            child: IgnorePointer(
+                              ignoring: !show,
+                              child: FloatingActionButton.small(
+                                heroTag: 'ai_chat_scroll_down',
+                                tooltip: "Ke pesan terbaru",
+                                elevation: 2,
+                                backgroundColor: const Color(0xff171717),
+                                shape: CircleBorder(
+                                  side: BorderSide(
+                                    color: primary.withOpacity(0.5),
+                                  ),
                                 ),
-                              ),
-                              onPressed: scrollToBottom,
-                              child: Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                color: primary,
+                                onPressed: scrollToBottom,
+                                child: Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  color: primary,
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-
-              if (messages.length == 1 && pendingImage == null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: suggestions.map((s) => quickChip(s)).toList(),
+                    ],
                   ),
                 ),
 
-              // Pratinjau foto yang akan dikirim
-              if (pendingImage != null)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Stack(
-                      clipBehavior: Clip.none,
+                // Pratinjau foto yang akan dikirim
+                if (pendingImage != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Stack(
+                        clipBehavior: Clip.none,
+                        children: [
+                          MouseRegion(
+                            cursor: SystemMouseCursors.click,
+                            child: GestureDetector(
+                              onTap: () => openImage(pendingImage!),
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(10),
+                                child: Image.memory(
+                                  pendingImage!,
+                                  height: 80,
+                                  fit: BoxFit.cover,
+                                ),
+                              ),
+                            ),
+                          ),
+                          Positioned(
+                            top: -8,
+                            right: -8,
+                            child: GestureDetector(
+                              onTap: () => setState(() {
+                                pendingImage = null;
+                                pendingMime = null;
+                              }),
+                              child: const CircleAvatar(
+                                radius: 10,
+                                backgroundColor: Colors.redAccent,
+                                child: Icon(
+                                  Icons.close,
+                                  size: 12,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 4, 16, 12),
+                    child: Row(
                       children: [
-                        MouseRegion(
-                          cursor: SystemMouseCursors.click,
-                          child: GestureDetector(
-                            onTap: () => openImage(pendingImage!),
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(10),
-                              child: Image.memory(
-                                pendingImage!,
-                                height: 80,
-                                fit: BoxFit.cover,
+                        IconButton(
+                          tooltip: "Kirim foto",
+                          icon: Icon(Icons.image_outlined, color: primary),
+                          onPressed: isSending ? null : attachPhoto,
+                        ),
+                        Expanded(
+                          child: TextField(
+                            controller: controller,
+                            focusNode: inputFocus,
+                            maxLength: 500,
+                            // Penghitung hanya muncul mendekati batas
+                            buildCounter:
+                                (
+                                  context, {
+                                  required currentLength,
+                                  required isFocused,
+                                  required maxLength,
+                                }) => currentLength >= 400
+                                ? Text(
+                                    '$currentLength/$maxLength',
+                                    style: GoogleFonts.poppins(
+                                      color: currentLength >= (maxLength ?? 500)
+                                          ? Colors.redAccent
+                                          : Colors.white54,
+                                      fontSize: 10,
+                                    ),
+                                  )
+                                : null,
+                            minLines: 1,
+                            maxLines: 3,
+                            textInputAction: TextInputAction.send,
+                            onSubmitted: (v) {
+                              send(v);
+                              inputFocus.requestFocus();
+                            },
+                            style: GoogleFonts.poppins(
+                              color: Colors.white,
+                              fontSize: 13,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: pendingImage != null
+                                  ? "Tambahkan keterangan (opsional)..."
+                                  : "Tulis pertanyaan...",
+                              hintStyle: const TextStyle(color: Colors.white54),
+                              filled: true,
+                              fillColor: const Color(0xff131313),
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                                vertical: 12,
+                              ),
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: BorderSide(
+                                  color: Colors.white.withOpacity(0.15),
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(24),
+                                borderSide: BorderSide(
+                                  color: Colors.white.withOpacity(0.15),
+                                ),
                               ),
                             ),
                           ),
                         ),
-                        Positioned(
-                          top: -8,
-                          right: -8,
-                          child: GestureDetector(
-                            onTap: () => setState(() {
-                              pendingImage = null;
-                              pendingMime = null;
-                            }),
-                            child: const CircleAvatar(
-                              radius: 10,
-                              backgroundColor: Colors.redAccent,
-                              child: Icon(
-                                Icons.close,
-                                size: 12,
-                                color: Colors.white,
-                              ),
+                        const SizedBox(width: 8),
+                        CircleAvatar(
+                          backgroundColor: primary,
+                          child: IconButton(
+                            icon: const Icon(
+                              Icons.send_rounded,
+                              color: Colors.white,
+                              size: 20,
                             ),
+                            onPressed: isSending
+                                ? null
+                                : () => send(controller.text),
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
-              SafeArea(
-                top: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 4, 16, 12),
-                  child: Row(
+  // ---------------------------------------------------------------
+  // Tampilan awal & pemisah tanggal
+  // ---------------------------------------------------------------
+
+  bool get isEmptyChat => messages.length == 1 && !isSending;
+
+  Widget welcomeView() {
+    final maxW =
+        math.min(MediaQuery.sizeOf(context).width, contentMaxWidth) - 48;
+    final twoCols = maxW >= 460;
+    final cardW = twoCols ? (maxW - 12) / 2 : maxW;
+
+    return _FadeSlideIn(
+      key: const ValueKey('welcome'),
+      animate: true,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: primary.withOpacity(0.35),
+                      blurRadius: 36,
+                      spreadRadius: 2,
+                    ),
+                  ],
+                ),
+                child: assistantAvatar(size: 84),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                "Halo, aku Asisten Hayvan",
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 20,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                "Tanya soal layanan, harga, jadwal kosong, atau minta saran "
+                "gaya rambut yang cocok untukmu.",
+                textAlign: TextAlign.center,
+                style: GoogleFonts.poppins(
+                  color: Colors.white54,
+                  fontSize: 12,
+                  height: 1.5,
+                ),
+              ),
+              const SizedBox(height: 22),
+              Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                alignment: WrapAlignment.center,
+                children: starters.map((s) => starterCard(s, cardW)).toList(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget starterCard(_Starter s, double width) {
+    return SizedBox(
+      width: width,
+      child: Material(
+        color: const Color(0xff131313),
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: isSending
+              ? null
+              : () {
+                  if (s.query.isEmpty) {
+                    attachPhoto();
+                  } else {
+                    send(s.query);
+                  }
+                },
+          child: Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: Colors.white12),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: primary.withOpacity(0.15),
+                  ),
+                  child: Icon(s.icon, size: 19, color: primary),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      IconButton(
-                        tooltip: "Kirim foto",
-                        icon: Icon(Icons.image_outlined, color: primary),
-                        onPressed: isSending ? null : attachPhoto,
-                      ),
-                      Expanded(
-                        child: TextField(
-                          controller: controller,
-                          maxLength: 500,
-                          minLines: 1,
-                          maxLines: 3,
-                          textInputAction: TextInputAction.send,
-                          onSubmitted: send,
-                          style: GoogleFonts.poppins(
-                            color: Colors.white,
-                            fontSize: 13,
-                          ),
-                          decoration: InputDecoration(
-                            counterText: "",
-                            hintText: pendingImage != null
-                                ? "Tambahkan keterangan (opsional)..."
-                                : "Tulis pertanyaan...",
-                            hintStyle: const TextStyle(color: Colors.white54),
-                            filled: true,
-                            fillColor: const Color(0xff131313),
-                            contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 12,
-                            ),
-                            border: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(24),
-                              borderSide: BorderSide(
-                                color: Colors.white.withOpacity(0.15),
-                              ),
-                            ),
-                            enabledBorder: OutlineInputBorder(
-                              borderRadius: BorderRadius.circular(24),
-                              borderSide: BorderSide(
-                                color: Colors.white.withOpacity(0.15),
-                              ),
-                            ),
-                          ),
+                      Text(
+                        s.title,
+                        style: GoogleFonts.poppins(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      CircleAvatar(
-                        backgroundColor: primary,
-                        child: IconButton(
-                          icon: const Icon(
-                            Icons.send_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                          onPressed: isSending
-                              ? null
-                              : () => send(controller.text),
+                      const SizedBox(height: 2),
+                      Text(
+                        s.subtitle,
+                        style: GoogleFonts.poppins(
+                          color: Colors.white54,
+                          fontSize: 11,
                         ),
                       ),
                     ],
                   ),
                 ),
-              ),
-            ],
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: Colors.white30,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool sameDay(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+
+  String dateLabel(DateTime d) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(d.year, d.month, d.day);
+    final diff = today.difference(day).inDays;
+    if (diff == 0) return "Hari ini";
+    if (diff == 1) return "Kemarin";
+    const bulan = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'Mei',
+      'Jun',
+      'Jul',
+      'Agu',
+      'Sep',
+      'Okt',
+      'Nov',
+      'Des',
+    ];
+    return "${d.day} ${bulan[d.month - 1]} ${d.year}";
+  }
+
+  Widget dateSeparator(DateTime d) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 14),
+      child: Center(
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          decoration: BoxDecoration(
+            color: const Color(0xff171717),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: Colors.white12),
+          ),
+          child: Text(
+            dateLabel(d),
+            style: GoogleFonts.poppins(color: Colors.white54, fontSize: 10),
           ),
         ),
       ),
@@ -1505,7 +1923,7 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   // Pratinjau foto layar penuh (bisa di-zoom)
-  void openImage(Uint8List bytes) {
+  void showViewer(Widget image, {String? caption}) {
     showDialog(
       context: context,
       barrierColor: Colors.black87,
@@ -1527,14 +1945,40 @@ class _AiChatPageState extends State<AiChatPage> {
                 child: InteractiveViewer(
                   minScale: 1,
                   maxScale: 4,
-                  child: Image.memory(
-                    bytes,
-                    fit: BoxFit.contain,
-                    width: double.infinity,
-                    height: double.infinity,
-                  ),
+                  child: image,
                 ),
               ),
+              if (caption != null)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 20),
+                      child: Center(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black54,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            caption,
+                            style: GoogleFonts.poppins(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               Positioned(
                 top: 12,
                 right: 12,
@@ -1556,20 +2000,159 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
-  Widget assistantAvatar({bool error = false}) {
+  void openImage(Uint8List bytes) {
+    showViewer(
+      Image.memory(
+        bytes,
+        fit: BoxFit.contain,
+        width: double.infinity,
+        height: double.infinity,
+      ),
+    );
+  }
+
+  void openNetworkImage(String url, String caption) {
+    showViewer(
+      Image.network(
+        url,
+        fit: BoxFit.contain,
+        width: double.infinity,
+        height: double.infinity,
+        loadingBuilder: (context, child, progress) => progress == null
+            ? child
+            : Center(child: CircularProgressIndicator(color: primary)),
+        errorBuilder: (_, __, ___) => const Center(
+          child: Icon(
+            Icons.image_not_supported_outlined,
+            color: Colors.white54,
+            size: 40,
+          ),
+        ),
+      ),
+      caption: caption,
+    );
+  }
+
+  // Foto contoh gaya rambut dari katalog
+  Widget stylePhotoStrip(List<StylePhoto> photos) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: assistantMax),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              "Contoh gaya",
+              style: GoogleFonts.poppins(
+                color: Colors.white54,
+                fontSize: 10,
+                letterSpacing: 0.4,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: photos.map(stylePhotoTile).toList(),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget stylePhotoTile(StylePhoto p) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: GestureDetector(
+        onTap: () => openNetworkImage(p.url, p.nama),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            width: 104,
+            height: 132,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                Image.network(
+                  p.url,
+                  fit: BoxFit.cover,
+                  loadingBuilder: (context, child, progress) => progress == null
+                      ? child
+                      : Container(
+                          color: const Color(0xff171717),
+                          child: Center(
+                            child: SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: primary,
+                              ),
+                            ),
+                          ),
+                        ),
+                  errorBuilder: (_, __, ___) => Container(
+                    color: const Color(0xff171717),
+                    child: const Icon(
+                      Icons.image_not_supported_outlined,
+                      color: Colors.white38,
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(8, 18, 8, 6),
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          Colors.black.withOpacity(0.8),
+                        ],
+                      ),
+                    ),
+                    child: Text(
+                      p.nama,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.poppins(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget assistantAvatar({bool error = false, double? size}) {
+    final sz = size ?? avatarSize;
     final color = error ? Colors.redAccent : primary;
 
     Widget iconFallback() => Icon(
       error ? Icons.error_outline : assistantAvatarIcon,
-      size: avatarSize * 0.5,
+      size: sz * 0.5,
       color: color,
     );
 
     final useImage = !error && assistantAvatarAsset != null;
 
     return Container(
-      width: avatarSize,
-      height: avatarSize,
+      width: sz,
+      height: sz,
       margin: const EdgeInsets.only(top: 2),
       decoration: BoxDecoration(
         shape: BoxShape.circle,
@@ -1580,8 +2163,8 @@ class _AiChatPageState extends State<AiChatPage> {
           ? ClipOval(
               child: Image.asset(
                 assistantAvatarAsset!,
-                width: avatarSize,
-                height: avatarSize,
+                width: sz,
+                height: sz,
                 fit: BoxFit.cover,
                 // Jika file tidak ditemukan, otomatis kembali ke ikon
                 errorBuilder: (_, __, ___) => Center(child: iconFallback()),
@@ -1630,6 +2213,20 @@ class _AiChatPageState extends State<AiChatPage> {
     final isUser = m.role == 'user';
     final isGreeting = index == 0;
     final isLast = index == messages.length - 1;
+
+    // Avatar hanya di pesan pertama dalam rangkaian balasan asisten
+    final prev = index > 0 ? messages[index - 1] : null;
+    final showAvatar =
+        isUser ||
+        prev == null ||
+        prev.role == 'user' ||
+        prev.isError != m.isError;
+
+    // Pemisah tanggal saat hari berganti
+    final created = m.createdAt;
+    final showDate =
+        created != null &&
+        (prev?.createdAt == null || !sameDay(prev!.createdAt!, created));
 
     final column = Column(
       crossAxisAlignment: isUser
@@ -1685,6 +2282,7 @@ class _AiChatPageState extends State<AiChatPage> {
             ),
           ),
         bubble(m, isUser),
+        if (m.stylePhotos.isNotEmpty) stylePhotoStrip(m.stylePhotos),
         if (m.suggestion != null) suggestionCard(m.suggestion!),
         if (!isGreeting) actionRow(m, index, isUser, isLast),
         if (!isUser &&
@@ -1704,7 +2302,7 @@ class _AiChatPageState extends State<AiChatPage> {
       ],
     );
 
-    return _FadeSlideIn(
+    final item = _FadeSlideIn(
       key: ObjectKey(m),
       animate: m.animateIn,
       onDone: () => m.animateIn = false,
@@ -1716,97 +2314,210 @@ class _AiChatPageState extends State<AiChatPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  assistantAvatar(error: m.isError),
+                  showAvatar
+                      ? assistantAvatar(error: m.isError)
+                      : const SizedBox(width: avatarSize),
                   const SizedBox(width: 8),
                   Flexible(child: column),
                 ],
               ),
       ),
     );
+
+    if (!showDate) return item;
+    return Column(children: [dateSeparator(created), item]);
   }
 
-  Widget suggestionCard(AiSuggestion s) {
-    Widget line(IconData icon, String text) => Padding(
-      padding: const EdgeInsets.only(bottom: 6),
+  Widget infoChip({
+    required IconData icon,
+    required String text,
+    bool highlight = false,
+  }) {
+    final color = highlight ? primary : Colors.white70;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: highlight
+            ? primary.withOpacity(0.15)
+            : Colors.white.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: highlight ? primary.withOpacity(0.4) : Colors.white12,
+        ),
+      ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 15, color: primary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: GoogleFonts.poppins(color: Colors.white, fontSize: 12),
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 5),
+          Text(
+            text,
+            style: GoogleFonts.poppins(
+              color: color,
+              fontSize: 11,
+              fontWeight: highlight ? FontWeight.w600 : FontWeight.w500,
             ),
           ),
         ],
       ),
     );
+  }
 
+  Widget suggestionCard(AiSuggestion s) {
     final maxW = assistantMax;
+    final title = s.layananNama ?? s.tukangNama ?? '';
+    final initial = (s.tukangNama != null && s.tukangNama!.isNotEmpty)
+        ? s.tukangNama!.substring(0, 1).toUpperCase()
+        : '';
 
     return Container(
       margin: const EdgeInsets.only(top: 8),
-      padding: const EdgeInsets.all(12),
+      clipBehavior: Clip.antiAlias,
       constraints: BoxConstraints(
-        minWidth: math.min(240, maxW),
+        minWidth: math.min(250, maxW),
         maxWidth: maxW,
       ),
       decoration: BoxDecoration(
-        color: const Color(0xff131313),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: primary.withOpacity(0.5)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [primary.withOpacity(0.14), const Color(0xff131313)],
+        ),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: primary.withOpacity(0.35)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            "Rekomendasi untukmu",
-            style: GoogleFonts.poppins(
-              color: Colors.white54,
-              fontSize: 10,
-              letterSpacing: 0.4,
-            ),
-          ),
-          const SizedBox(height: 8),
-          if (s.layananNama != null)
-            line(Icons.content_cut_rounded, s.layananNama!),
-          if (s.harga != null)
-            line(
-              Icons.payments_outlined,
-              s.durasi != null
-                  ? "${rupiah(s.harga!)}  •  ${s.durasi!.round()} menit"
-                  : rupiah(s.harga!),
-            ),
-          if (s.tukangNama != null)
-            line(Icons.person_outline_rounded, s.tukangNama!),
-          const SizedBox(height: 4),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: primary,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(width: 4, color: primary),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.auto_awesome, size: 13, color: primary),
+                        const SizedBox(width: 6),
+                        Text(
+                          "Rekomendasi untukmu",
+                          style: GoogleFonts.poppins(
+                            color: primary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: 0.4,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      title,
+                      style: GoogleFonts.poppins(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (s.harga != null || s.durasi != null) ...[
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          if (s.harga != null)
+                            infoChip(
+                              icon: Icons.payments_outlined,
+                              text: rupiah(s.harga!),
+                              highlight: true,
+                            ),
+                          if (s.durasi != null)
+                            infoChip(
+                              icon: Icons.schedule_rounded,
+                              text: "${s.durasi!.round()} menit",
+                            ),
+                        ],
+                      ),
+                    ],
+                    if (s.layananNama != null && s.tukangNama != null) ...[
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          CircleAvatar(
+                            radius: 13,
+                            backgroundColor: primary.withOpacity(0.2),
+                            child: Text(
+                              initial,
+                              style: GoogleFonts.poppins(
+                                color: primary,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.tukangNama!,
+                                  style: GoogleFonts.poppins(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                Text(
+                                  "Tukang cukur",
+                                  style: GoogleFonts.poppins(
+                                    color: Colors.white54,
+                                    fontSize: 10,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 42,
+                      child: ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primary,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: () => openBooking(s),
+                        icon: const Icon(
+                          Icons.event_available_rounded,
+                          size: 17,
+                          color: Colors.white,
+                        ),
+                        label: Text(
+                          "Booking sekarang",
+                          style: GoogleFonts.poppins(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              onPressed: () => openBooking(s),
-              icon: const Icon(
-                Icons.event_available_rounded,
-                size: 16,
-                color: Colors.white,
-              ),
-              label: Text(
-                "Booking sekarang",
-                style: GoogleFonts.poppins(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

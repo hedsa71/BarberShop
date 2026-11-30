@@ -36,64 +36,65 @@ class BookingSection extends StatelessWidget {
     required this.onBookingPressed,
   });
 
+  static const Color _blue = Color(0xff2DB7F5);
+  static const Color _card = Color(0xff131313);
+
   @override
   Widget build(BuildContext context) {
-    const primaryBlue = Color(0xff2DB7F5);
-
     return Column(
       children: [
-        // 3. FORM INPUT
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _buildInputField(
+              // Judul section
+              Text(
+                "Booking Sekarang",
+                style: GoogleFonts.poppins(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                "Isi data di bawah, kami siapkan kursinya.",
+                style: GoogleFonts.poppins(color: Colors.white54, fontSize: 12),
+              ),
+              const SizedBox(height: 20),
+
+              // 1. Data & layanan
+              _stepHeader(1, "Data & Layanan"),
+              _inputField(
                 controller: nameController,
                 hintText: "Masukkan nama anda",
                 icon: Icons.person_outline,
-                readOnly: false,
               ),
               const SizedBox(height: 12),
-
-              _buildDropdownField(
+              _dropdown(
                 value: selectedService,
-                hintText: "Pilih Layanan",
+                hint: "Pilih Layanan",
                 icon: Icons.content_cut,
                 items: serviceItems,
                 onChanged: onServiceChanged,
               ),
               const SizedBox(height: 12),
-
-              _buildDropdownField(
+              _dropdown(
                 value: selectedBranch,
-                hintText: "Pilih Tempat",
+                hint: "Pilih Tempat",
                 icon: Icons.home_outlined,
-                items: ["On The Spot", "Home Service"],
+                items: const ["On The Spot", "Home Service"],
                 onChanged: onBranchChanged,
               ),
-              const SizedBox(height: 12),
 
-              _buildClickableField(
-                text: selectedDate == null
-                    ? "Pilih Tanggal"
-                    : "${selectedDate!.day}/${selectedDate!.month}/${selectedDate!.year}",
-                icon: Icons.calendar_today_outlined,
-                onTap: onPickDate,
-              ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 24),
 
-              _buildClickableField(
-                text: selectedTime == null
-                    ? "Pilih Waktu"
-                    : selectedTime!.format(context),
-                icon: Icons.access_time,
-                onTap: onPickTime,
-              ),
-              const SizedBox(height: 12),
-
-              _buildDropdownField(
+              // 2. Tukang cukur
+              _stepHeader(2, "Tukang Cukur"),
+              _dropdown(
                 value: selectedBarber,
-                hintText: "Pilih Tukang Cukur",
+                hint: "Pilih Tukang Cukur",
                 icon: Icons.person_pin_outlined,
                 items: tukangCukurList
                     .map((e) => e['nama_tukang_cukur'].toString())
@@ -107,42 +108,105 @@ class BookingSection extends StatelessWidget {
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 4,
-                      vertical: 4,
+                      vertical: 6,
                     ),
                   ),
                   icon: const Icon(
                     Icons.groups_outlined,
                     size: 16,
-                    color: Color(0xff2DB7F5),
+                    color: _blue,
                   ),
                   label: Text(
                     "Lihat Semua Tukang Cukur",
                     style: GoogleFonts.poppins(
-                      color: const Color(0xff2DB7F5),
+                      color: _blue,
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
                 ),
               ),
-              if (selectedBarber != null) _buildKeahlianCaption(),
+              if (selectedBarber != null) _selectedBarberCard(),
+
+              const SizedBox(height: 18),
+
+              // 3. Jadwal
+              _stepHeader(3, "Jadwal"),
+              Row(
+                children: [
+                  Expanded(
+                    child: _clickableField(
+                      text: selectedDate == null
+                          ? "Pilih Tanggal"
+                          : _fmtTanggal(selectedDate!),
+                      icon: Icons.calendar_today_outlined,
+                      filled: selectedDate != null,
+                      onTap: onPickDate,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _clickableField(
+                      text: selectedTime == null
+                          ? "Pilih Waktu"
+                          : _fmtWaktu(selectedTime!),
+                      icon: Icons.access_time,
+                      filled: selectedTime != null,
+                      onTap: onPickTime,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(
+                    Icons.info_outline,
+                    color: Colors.white30,
+                    size: 13,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      "Pilih layanan, tukang cukur, dan tanggal dulu agar slot waktu muncul.",
+                      style: GoogleFonts.poppins(
+                        color: Colors.white38,
+                        fontSize: 10.5,
+                        height: 1.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
 
-        const SizedBox(height: 30),
+        const SizedBox(height: 28),
 
-        // 4. BUTTON UTAMA
+        // Tombol utama
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: SizedBox(
+          child: Container(
             width: double.infinity,
             height: 54,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              boxShadow: [
+                BoxShadow(
+                  color: _blue.withOpacity(0.35),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
             child: ElevatedButton(
               style: ElevatedButton.styleFrom(
-                backgroundColor: primaryBlue,
+                backgroundColor: _blue,
+                elevation: 0,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(14),
                 ),
               ),
               onPressed: onBookingPressed,
@@ -150,9 +214,9 @@ class BookingSection extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   const Icon(
-                    Icons.calendar_today,
+                    Icons.event_available_rounded,
                     color: Colors.white,
-                    size: 18,
+                    size: 19,
                   ),
                   const SizedBox(width: 8),
                   Text(
@@ -161,6 +225,7 @@ class BookingSection extends StatelessWidget {
                       color: Colors.white,
                       fontWeight: FontWeight.bold,
                       fontSize: 14,
+                      letterSpacing: 0.5,
                     ),
                   ),
                 ],
@@ -173,98 +238,146 @@ class BookingSection extends StatelessWidget {
     );
   }
 
+  // ---------------------------------------------------------------
+  // Bottom sheet daftar tukang cukur (sudah anti-overflow)
+  // ---------------------------------------------------------------
   void _showTukangCukurList(BuildContext context) {
     showModalBottomSheet(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: const Color(0xff111111),
+      constraints: const BoxConstraints(maxWidth: 560),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (sheetContext) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                "Daftar Tukang Cukur",
-                style: GoogleFonts.poppins(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
+              const SizedBox(height: 12),
+              Center(
+                child: Container(
+                  width: 42,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
               ),
-              const SizedBox(height: 16),
-              if (tukangCukurList.isEmpty)
-                Text(
-                  "Belum ada data tukang cukur",
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 18, 20, 4),
+                child: Text(
+                  "Daftar Tukang Cukur",
+                  style: GoogleFonts.poppins(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                child: Text(
+                  "Ketuk salah satu untuk memilih.",
                   style: GoogleFonts.poppins(
                     color: Colors.white54,
                     fontSize: 12,
                   ),
+                ),
+              ),
+              if (tukangCukurList.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                  child: Text(
+                    "Belum ada data tukang cukur",
+                    style: GoogleFonts.poppins(
+                      color: Colors.white54,
+                      fontSize: 12,
+                    ),
+                  ),
                 )
               else
-                ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxHeight: MediaQuery.of(sheetContext).size.height * 0.5,
-                  ),
+                Flexible(
                   child: ListView.separated(
                     shrinkWrap: true,
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                     itemCount: tukangCukurList.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 12),
-                    itemBuilder: (context, index) {
+                    separatorBuilder: (_, __) => const SizedBox(height: 12),
+                    itemBuilder: (_, index) {
                       final item = tukangCukurList[index];
                       final nama = item['nama_tukang_cukur']?.toString() ?? '-';
                       final keahlian =
                           item['deskripsi_keahlian']?.toString() ?? '-';
+                      final dipilih = nama == selectedBarber;
 
-                      return Container(
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: const Color(0xff131313),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: Colors.white12),
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const CircleAvatar(
-                              radius: 20,
-                              backgroundColor: Color(0xff2DB7F5),
-                              child: Icon(Icons.person, color: Colors.white),
+                      return InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          onBarberChanged(nama);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: dipilih ? _blue.withOpacity(0.10) : _card,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: dipilih
+                                  ? _blue.withOpacity(0.7)
+                                  : Colors.white12,
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    nama,
-                                    style: GoogleFonts.poppins(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 13,
+                          ),
+                          child: Row(
+                            children: [
+                              _avatar(nama, 22),
+                              const SizedBox(width: 14),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      nama,
+                                      style: GoogleFonts.poppins(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 14,
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    keahlian,
-                                    style: GoogleFonts.poppins(
-                                      color: Colors.white54,
-                                      fontSize: 12,
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      keahlian,
+                                      style: GoogleFonts.poppins(
+                                        color: Colors.white54,
+                                        fontSize: 12,
+                                        height: 1.4,
+                                      ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                          ],
+                              if (dipilih)
+                                const Padding(
+                                  padding: EdgeInsets.only(left: 8),
+                                  child: Icon(
+                                    Icons.check_circle_rounded,
+                                    color: _blue,
+                                    size: 22,
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
                       );
                     },
                   ),
                 ),
-              const SizedBox(height: 10),
             ],
           ),
         );
@@ -272,28 +385,105 @@ class BookingSection extends StatelessWidget {
     );
   }
 
-  Widget _buildKeahlianCaption() {
+  // ---------------------------------------------------------------
+  // Komponen kecil
+  // ---------------------------------------------------------------
+  Widget _stepHeader(int n, String title) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Container(
+            width: 22,
+            height: 22,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: _blue.withOpacity(0.15),
+              border: Border.all(color: _blue.withOpacity(0.6)),
+            ),
+            child: Text(
+              "$n",
+              style: GoogleFonts.poppins(
+                color: _blue,
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(
+            title.toUpperCase(),
+            style: GoogleFonts.poppins(
+              color: Colors.white70,
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1,
+            ),
+          ),
+          const SizedBox(width: 12),
+          const Expanded(child: Divider(color: Colors.white12, height: 1)),
+        ],
+      ),
+    );
+  }
+
+  Widget _avatar(String nama, double radius) {
+    final inisial = nama.trim().isEmpty ? '?' : nama.trim()[0].toUpperCase();
+    return CircleAvatar(
+      radius: radius,
+      backgroundColor: _blue,
+      child: Text(
+        inisial,
+        style: GoogleFonts.poppins(
+          color: Colors.white,
+          fontWeight: FontWeight.bold,
+          fontSize: radius * 0.8,
+        ),
+      ),
+    );
+  }
+
+  Widget _selectedBarberCard() {
     final match = tukangCukurList.firstWhere(
       (e) => e['nama_tukang_cukur']?.toString() == selectedBarber,
       orElse: () => {},
     );
-    final keahlian = match['deskripsi_keahlian']?.toString();
+    final keahlian = match['deskripsi_keahlian']?.toString() ?? '';
 
-    if (keahlian == null || keahlian.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(top: 8, left: 4, right: 4),
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: _blue.withOpacity(0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: _blue.withOpacity(0.3)),
+      ),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Icon(Icons.info_outline, color: Colors.white38, size: 14),
-          const SizedBox(width: 6),
+          _avatar(selectedBarber ?? '', 18),
+          const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              keahlian,
-              style: GoogleFonts.poppins(color: Colors.white54, fontSize: 11),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  selectedBarber ?? '',
+                  style: GoogleFonts.poppins(
+                    color: Colors.white,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 13,
+                  ),
+                ),
+                if (keahlian.isNotEmpty)
+                  Text(
+                    keahlian,
+                    style: GoogleFonts.poppins(
+                      color: Colors.white60,
+                      fontSize: 11.5,
+                      height: 1.4,
+                    ),
+                  ),
+              ],
             ),
           ),
         ],
@@ -301,71 +491,98 @@ class BookingSection extends StatelessWidget {
     );
   }
 
-  Widget _buildInputField({
+  BoxDecoration _fieldDecoration({bool active = false}) {
+    return BoxDecoration(
+      color: _card,
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(
+        color: active
+            ? _blue.withOpacity(0.55)
+            : Colors.white.withOpacity(0.12),
+      ),
+    );
+  }
+
+  Widget _inputField({
     required TextEditingController controller,
     required String hintText,
     required IconData icon,
-    bool readOnly = false,
   }) {
     return TextField(
       controller: controller,
-      readOnly: readOnly,
       style: GoogleFonts.poppins(color: Colors.white, fontSize: 13),
+      cursorColor: _blue,
       decoration: InputDecoration(
         hintText: hintText,
-        hintStyle: const TextStyle(color: Colors.white54),
-        prefixIcon: Icon(icon, color: const Color(0xff2DB7F5), size: 20),
+        hintStyle: GoogleFonts.poppins(color: Colors.white38, fontSize: 13),
+        prefixIcon: Icon(icon, color: _blue, size: 20),
         filled: true,
-        fillColor: const Color(0xff131313),
+        fillColor: _card,
         contentPadding: const EdgeInsets.symmetric(vertical: 16),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.white.withOpacity(0.15)),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.white.withOpacity(0.12)),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: Colors.white.withOpacity(0.15)),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: Colors.white.withOpacity(0.12)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: const BorderSide(color: _blue),
         ),
       ),
     );
   }
 
-  Widget _buildDropdownField({
+  Widget _fieldRow(IconData icon, String text, Color color) {
+    return Row(
+      children: [
+        Icon(icon, color: _blue, size: 20),
+        const SizedBox(width: 14),
+        Expanded(
+          child: Text(
+            text,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.poppins(color: color, fontSize: 13),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _dropdown({
     required String? value,
-    required String hintText,
+    required String hint,
     required IconData icon,
     required List<String> items,
     required ValueChanged<String?> onChanged,
   }) {
+    final safeValue = items.contains(value) ? value : null;
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xff131313),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withOpacity(0.15)),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: _fieldDecoration(active: safeValue != null),
       child: DropdownButtonHideUnderline(
         child: DropdownButton<String>(
-          value: value,
-          hint: Row(
-            children: [
-              Icon(icon, color: const Color(0xff2DB7F5), size: 20),
-              const SizedBox(width: 14),
-              Text(
-                hintText,
-                style: GoogleFonts.poppins(color: Colors.white70, fontSize: 13),
-              ),
-            ],
-          ),
-          dropdownColor: const Color(0xff131313),
-          icon: const Icon(Icons.arrow_drop_down, color: Colors.white54),
+          value: safeValue,
           isExpanded: true,
+          dropdownColor: const Color(0xff1a1a1a),
+          borderRadius: BorderRadius.circular(14),
+          icon: const Icon(
+            Icons.keyboard_arrow_down_rounded,
+            color: Colors.white54,
+          ),
+          hint: _fieldRow(icon, hint, Colors.white54),
+          selectedItemBuilder: (_) =>
+              items.map((e) => _fieldRow(icon, e, Colors.white)).toList(),
           items: items
               .map(
-                (String item) => DropdownMenuItem<String>(
+                (item) => DropdownMenuItem<String>(
                   value: item,
                   child: Text(
                     item,
+                    overflow: TextOverflow.ellipsis,
                     style: GoogleFonts.poppins(
                       color: Colors.white,
                       fontSize: 13,
@@ -380,32 +597,27 @@ class BookingSection extends StatelessWidget {
     );
   }
 
-  Widget _buildClickableField({
+  Widget _clickableField({
     required String text,
     required IconData icon,
     required VoidCallback onTap,
+    bool filled = false,
   }) {
-    return GestureDetector(
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
       onTap: onTap,
       child: Container(
         height: 52,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        decoration: BoxDecoration(
-          color: const Color(0xff131313),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: Colors.white.withOpacity(0.15)),
-        ),
-        child: Row(
-          children: [
-            Icon(icon, color: const Color(0xff2DB7F5), size: 20),
-            const SizedBox(width: 14),
-            Text(
-              text,
-              style: GoogleFonts.poppins(color: Colors.white70, fontSize: 13),
-            ),
-          ],
-        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: _fieldDecoration(active: filled),
+        child: _fieldRow(icon, text, filled ? Colors.white : Colors.white54),
       ),
     );
   }
+
+  String _fmtTanggal(DateTime d) =>
+      "${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}/${d.year}";
+
+  String _fmtWaktu(TimeOfDay t) =>
+      "${t.hour.toString().padLeft(2, '0')}.${t.minute.toString().padLeft(2, '0')}";
 }

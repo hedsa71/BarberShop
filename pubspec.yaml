@@ -63,6 +63,8 @@ flutter:
     - assets/images/barber.jpg
     - assets/images/logo.jpg
     - assets/images/barber_dashboard.jpg
+    - assets/images/hayvan_avatar.jpg
+
 
   # To add assets to your application, add an assets section, like this:
   # assets:

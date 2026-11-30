@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'ai_chat_page.dart';
 import 'booking_success_page.dart';
@@ -16,6 +15,19 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
+  // ---------------------------------------------------------------
+  // Tema & ukuran
+  // ---------------------------------------------------------------
+  static const Color primaryBlue = Color(0xff2DB7F5);
+  static const Color _bg = Color(0xff0D0D0D);
+
+  // Lebar maksimal konten (agar rapi di web / tablet)
+  static const double _contentMax = 760;
+
+  // Jam operasional (dipakai untuk slot waktu dan tampilan)
+  static const int _jamBukaMenit = 10 * 60; // 10.00
+  static const int _jamTutupMenit = 21 * 60; // 21.00
+
   // Tambahan Supabase
   final supabase = Supabase.instance.client;
 
@@ -38,6 +50,9 @@ class _HomePageState extends State<HomePage> {
   // Data tukang cukur (nama & deskripsi keahlian) dari Supabase
   List<Map<String, dynamic>> tukangCukurList = [];
   bool isLoadingTukangCukur = true;
+
+  // Untuk menggulir ke form booking
+  final GlobalKey _bookingKey = GlobalKey();
 
   @override
   void initState() {
@@ -130,6 +145,90 @@ class _HomePageState extends State<HomePage> {
     return h * 60 + m;
   }
 
+  // ---------------------------------------------------------------
+  // Utilitas tampilan
+  // ---------------------------------------------------------------
+
+  // Notifikasi melayang yang rapi di HP maupun web
+  void _toast(String message, {bool error = false}) {
+    if (!mounted) return;
+    final w = MediaQuery.sizeOf(context).width;
+    final side = w > 560 ? (w - 480) / 2 : 16.0;
+    final color = error ? Colors.redAccent : primaryBlue;
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          margin: EdgeInsets.fromLTRB(side, 0, side, 16),
+          backgroundColor: const Color(0xff1b1b1b),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(color: color.withOpacity(0.5)),
+          ),
+          content: Row(
+            children: [
+              Icon(
+                error ? Icons.error_outline : Icons.check_circle_outline,
+                color: color,
+                size: 18,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  message,
+                  style: GoogleFonts.poppins(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+  }
+
+  Widget _centered(Widget child) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: _contentMax),
+        child: child,
+      ),
+    );
+  }
+
+  static const List<String> _bulan = [
+    'Januari',
+    'Februari',
+    'Maret',
+    'April',
+    'Mei',
+    'Juni',
+    'Juli',
+    'Agustus',
+    'September',
+    'Oktober',
+    'November',
+    'Desember',
+  ];
+
+  // "05 Desember 2026" (tanpa perlu inisialisasi locale)
+  String _tanggalIndonesia(DateTime d) =>
+      "${d.day.toString().padLeft(2, '0')} ${_bulan[d.month - 1]} ${d.year}";
+
+  // 600 -> "10.00"
+  String _fmtMenit(int total) {
+    final h = (total ~/ 60).toString().padLeft(2, '0');
+    final m = (total % 60).toString().padLeft(2, '0');
+    return '$h.$m';
+  }
+
+  // ---------------------------------------------------------------
+  // Asisten AI & navigasi
+  // ---------------------------------------------------------------
+
   // Mengisi form dari rekomendasi Asisten AI
   void _applyAiSuggestion(AiSuggestion s) {
     final layananValid =
@@ -149,14 +248,54 @@ class _HomePageState extends State<HomePage> {
       selectedTime = null; // slot waktu tergantung layanan dan tukang
     });
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          "Form diisi dari rekomendasi asisten. Tinggal pilih tempat, tanggal, dan waktu.",
-        ),
-      ),
+    _toast(
+      "Form diisi dari rekomendasi asisten. Tinggal pilih tempat, tanggal, dan waktu.",
     );
   }
+
+  Future<void> _openAssistant() async {
+    final s = await Navigator.push<AiSuggestion>(
+      context,
+      MaterialPageRoute(builder: (context) => const AiChatPage()),
+    );
+    if (s != null && mounted) {
+      _applyAiSuggestion(s);
+      // Gulir otomatis ke form supaya hasilnya langsung terlihat
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBooking());
+    }
+  }
+
+  void _scrollToBooking() {
+    final ctx = _bookingKey.currentContext;
+    if (ctx == null) return;
+    Scrollable.ensureVisible(
+      ctx,
+      duration: const Duration(milliseconds: 500),
+      curve: Curves.easeInOutCubic,
+      alignment: 0.05,
+    );
+  }
+
+  void _onNavSelected(String v) {
+    switch (v) {
+      case 'tentang':
+        Navigator.push(
+          context,
+          MaterialPageRoute(builder: (context) => const TentangPage()),
+        );
+        break;
+      case 'history':
+        Navigator.pushNamed(context, '/history');
+        break;
+      case 'settings':
+        Navigator.pushNamed(context, '/settings');
+        break;
+    }
+  }
+
+  // ---------------------------------------------------------------
+  // Booking
+  // ---------------------------------------------------------------
 
   // Fungsi untuk memproses booking ke Supabase
   void prosesBooking() async {
@@ -181,9 +320,7 @@ class _HomePageState extends State<HomePage> {
       debugPrint("    barber null  : ${selectedBarber == null}");
       debugPrint("    date null    : ${selectedDate == null}");
       debugPrint("    time null    : ${selectedTime == null}");
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Lengkapi semua data dulu!")),
-      );
+      _toast("Lengkapi semua data dulu!", error: true);
       return;
     }
 
@@ -215,8 +352,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   void _showBookingConfirmationDialog(String hargaDisplay) {
-    const primaryBlue = Color(0xff2DB7F5);
-    final tanggalDisplay = DateFormat('dd MMMM yyyy').format(selectedDate!);
+    final tanggalDisplay = _tanggalIndonesia(selectedDate!);
     final waktuDisplay = _formatWaktuDisplay(selectedTime!);
 
     showDialog(
@@ -224,51 +360,83 @@ class _HomePageState extends State<HomePage> {
       builder: (dialogContext) {
         return Dialog(
           backgroundColor: Colors.transparent,
-          insetPadding: const EdgeInsets.symmetric(horizontal: 24),
-          child: Stack(
-            clipBehavior: Clip.none,
-            alignment: Alignment.topCenter,
-            children: [
-              Container(
-                margin: const EdgeInsets.only(top: 28),
-                padding: const EdgeInsets.fromLTRB(20, 44, 20, 20),
-                decoration: BoxDecoration(
-                  color: const Color(0xff111111),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: Colors.white12),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 24,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Container(
+              padding: const EdgeInsets.fromLTRB(20, 26, 20, 20),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    primaryBlue.withOpacity(0.12),
+                    const Color(0xff111111),
+                  ],
+                  stops: const [0, 0.4],
                 ),
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: Colors.white12),
+              ),
+              child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      "KONFIRMASI BOOKING",
-                      style: GoogleFonts.poppins(
-                        color: Colors.white,
-                        fontSize: 16,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 0.5,
+                    Container(
+                      width: 60,
+                      height: 60,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: primaryBlue.withOpacity(0.15),
+                        border: Border.all(color: primaryBlue.withOpacity(0.5)),
+                      ),
+                      child: const Icon(
+                        Icons.event_available_rounded,
+                        color: primaryBlue,
+                        size: 28,
                       ),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: 14),
+                    Text(
+                      "Konfirmasi Booking",
+                      style: GoogleFonts.poppins(
+                        color: Colors.white,
+                        fontSize: 17,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      "Periksa lagi detail pesananmu",
+                      style: GoogleFonts.poppins(
+                        color: Colors.white54,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 18),
                     Container(
                       decoration: BoxDecoration(
-                        border: Border.all(color: Colors.white24),
+                        color: const Color(0xff131313),
+                        border: Border.all(color: Colors.white12),
                         borderRadius: BorderRadius.circular(16),
                       ),
                       child: Column(
                         children: [
-                          _buildConfirmationRow(
-                            Icons.person,
-                            "Nama",
-                            nameController.text.trim(),
-                          ),
                           _buildConfirmationRow(
                             Icons.content_cut,
                             "Layanan",
                             selectedService!,
                           ),
                           _buildConfirmationRow(
-                            Icons.home,
+                            Icons.person_pin,
+                            "Tukang Cukur",
+                            selectedBarber!,
+                          ),
+                          _buildConfirmationRow(
+                            Icons.home_rounded,
                             "Tempat",
                             selectedBranch!,
                           ),
@@ -283,15 +451,50 @@ class _HomePageState extends State<HomePage> {
                             waktuDisplay,
                           ),
                           _buildConfirmationRow(
-                            Icons.monetization_on,
-                            "Harga",
-                            hargaDisplay,
-                          ),
-                          _buildConfirmationRow(
-                            Icons.person_pin,
-                            "Tukang Cukur",
-                            selectedBarber!,
+                            Icons.person,
+                            "Nama",
+                            nameController.text.trim(),
                             isLast: true,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
+                      decoration: BoxDecoration(
+                        color: primaryBlue.withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: primaryBlue.withOpacity(0.35),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.monetization_on_rounded,
+                            color: primaryBlue,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            "Total",
+                            style: GoogleFonts.poppins(
+                              color: Colors.white70,
+                              fontSize: 13,
+                            ),
+                          ),
+                          const Spacer(),
+                          Text(
+                            hargaDisplay,
+                            style: GoogleFonts.poppins(
+                              color: primaryBlue,
+                              fontSize: 17,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ],
                       ),
@@ -304,7 +507,7 @@ class _HomePageState extends State<HomePage> {
                             height: 48,
                             child: OutlinedButton(
                               style: OutlinedButton.styleFrom(
-                                side: const BorderSide(color: Colors.white54),
+                                side: const BorderSide(color: Colors.white38),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),
@@ -353,23 +556,7 @@ class _HomePageState extends State<HomePage> {
                   ],
                 ),
               ),
-              Positioned(
-                top: 0,
-                child: Container(
-                  width: 56,
-                  height: 56,
-                  decoration: const BoxDecoration(
-                    color: primaryBlue,
-                    shape: BoxShape.circle,
-                  ),
-                  child: const Icon(
-                    Icons.calendar_today,
-                    color: Colors.white,
-                    size: 26,
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
         );
       },
@@ -381,7 +568,8 @@ class _HomePageState extends State<HomePage> {
     showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
+      builder: (_) =>
+          const Center(child: CircularProgressIndicator(color: primaryBlue)),
     );
 
     try {
@@ -390,9 +578,7 @@ class _HomePageState extends State<HomePage> {
       if (user == null) {
         if (mounted) {
           Navigator.pop(context);
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text("Silakan login terlebih dahulu")),
-          );
+          _toast("Silakan login terlebih dahulu", error: true);
         }
         return;
       }
@@ -462,14 +648,11 @@ class _HomePageState extends State<HomePage> {
 
         final slotSudahDiambil = e.code == '23505';
 
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              slotSudahDiambil
-                  ? "Jam ini baru saja dipesan orang lain. Silakan pilih jam lain."
-                  : "Gagal: ${e.message}",
-            ),
-          ),
+        _toast(
+          slotSudahDiambil
+              ? "Jam ini baru saja dipesan orang lain. Silakan pilih jam lain."
+              : "Gagal: ${e.message}",
+          error: true,
         );
 
         if (slotSudahDiambil) {
@@ -481,9 +664,7 @@ class _HomePageState extends State<HomePage> {
       debugPrint(st.toString());
       if (mounted) {
         Navigator.pop(context); // Tutup loading
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text("Gagal: ${e.toString()}")));
+        _toast("Gagal: ${e.toString()}", error: true);
       }
     }
   }
@@ -511,7 +692,7 @@ class _HomePageState extends State<HomePage> {
     bool isLast = false,
   }) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       decoration: BoxDecoration(
         border: isLast
             ? null
@@ -519,19 +700,22 @@ class _HomePageState extends State<HomePage> {
       ),
       child: Row(
         children: [
-          Icon(icon, color: const Color(0xff2DB7F5), size: 18),
+          Icon(icon, color: primaryBlue, size: 18),
           const SizedBox(width: 12),
           Text(
             title,
-            style: GoogleFonts.poppins(color: Colors.white70, fontSize: 13),
+            style: GoogleFonts.poppins(color: Colors.white54, fontSize: 12),
           ),
-          const Spacer(),
-          Text(
-            value,
-            style: GoogleFonts.poppins(
-              color: Colors.white,
-              fontWeight: FontWeight.w600,
-              fontSize: 13,
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.right,
+              style: GoogleFonts.poppins(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
             ),
           ),
         ],
@@ -545,234 +729,392 @@ class _HomePageState extends State<HomePage> {
     super.dispose();
   }
 
-  // --- UI START (PERSIS SAMA DENGAN YG LU KASIH) ---
+  // ---------------------------------------------------------------
+  // Tampilan
+  // ---------------------------------------------------------------
+
   @override
   Widget build(BuildContext context) {
-    const primaryBlue = Color(0xff2DB7F5);
-
     return Scaffold(
-      backgroundColor: const Color(0xff0D0D0D),
-      floatingActionButton: FloatingActionButton(
+      backgroundColor: _bg,
+      floatingActionButton: FloatingActionButton.extended(
         backgroundColor: primaryBlue,
+        foregroundColor: Colors.white,
         tooltip: "Tanya Asisten",
-        onPressed: () async {
-          final s = await Navigator.push<AiSuggestion>(
-            context,
-            MaterialPageRoute(builder: (context) => const AiChatPage()),
-          );
-          if (s != null && mounted) _applyAiSuggestion(s);
-        },
-        child: const Icon(Icons.auto_awesome, color: Colors.white),
+        onPressed: _openAssistant,
+        icon: const Icon(Icons.auto_awesome),
+        label: Text(
+          "Tanya Asisten",
+          style: GoogleFonts.poppins(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
       ),
       body: SingleChildScrollView(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             // 1. BANNER ATAS (HERO SECTION)
-            Stack(
-              children: [
-                Container(
-                  height: 220,
-                  width: double.infinity,
-                  decoration: const BoxDecoration(
-                    image: DecorationImage(
-                      image: AssetImage("assets/images/barber_dashboard.jpg"),
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ),
-                Container(
-                  height: 220,
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withOpacity(0.4),
-                        const Color(0xff0D0D0D),
-                      ],
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 36,
-                  left: 20,
-                  right: 20,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Image.asset(
-                        "assets/images/logo.jpg",
-                        height: 48,
-                        fit: BoxFit.contain,
-                        errorBuilder: (context, error, stackTrace) {
-                          return Row(
-                            children: [
-                              Icon(
-                                Icons.content_cut,
-                                color: primaryBlue,
-                                size: 26,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                "HAYVAN",
-                                style: GoogleFonts.poppins(
-                                  color: Colors.white,
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.bold,
-                                  letterSpacing: 1,
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                      Row(
-                        children: [
-                          Text(
-                            "BERANDA",
-                            style: GoogleFonts.poppins(
-                              color: primaryBlue,
-                              fontSize: 11,
-                              fontWeight: FontWeight.bold,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          GestureDetector(
-                            onTap: () {
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (context) => const TentangPage(),
-                                ),
-                              );
-                            },
-                            child: Text(
-                              "TENTANG",
-                              style: GoogleFonts.poppins(
-                                color: Colors.white70,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          GestureDetector(
-                            onTap: () {
-                              Navigator.pushNamed(context, '/history');
-                            },
-                            child: Text(
-                              "HISTORY",
-                              style: GoogleFonts.poppins(
-                                color: Colors.white70,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          GestureDetector(
-                            onTap: () {
-                              Navigator.pushNamed(context, '/settings');
-                            },
-                            child: Text(
-                              "SETTING",
-                              style: GoogleFonts.poppins(
-                                color: Colors.white70,
-                                fontSize: 11,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                Positioned(
-                  bottom: 20,
-                  left: 20,
-                  right: 20,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        "LOOK GOOD, FEEL GOOD",
-                        style: GoogleFonts.poppins(
-                          color: primaryBlue,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                      Text(
-                        "CLASSIC CUTS\nMODERN STYLE",
-                        style: GoogleFonts.bebasNeue(
-                          color: Colors.white,
-                          fontSize: 32,
-                          height: 1.1,
-                          letterSpacing: 1,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        "Hayvan Barber.id siap memberikan potongan terbaik untuk gaya terbaik kalian.",
-                        style: GoogleFonts.poppins(
-                          color: Colors.white54,
-                          fontSize: 10,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+            _buildHero(),
 
             const SizedBox(height: 20),
 
             // 2. SECTION PILIH LAYANAN
-            LayananSection(
-              layananList: layananList,
-              isLoading: isLoadingLayanan,
-              selectedService: selectedService,
-              onSelected: (value) {
-                setState(() => selectedService = value);
-              },
+            _centered(
+              LayananSection(
+                layananList: layananList,
+                isLoading: isLoadingLayanan,
+                selectedService: selectedService,
+                onSelected: (value) {
+                  setState(() => selectedService = value);
+                },
+              ),
             ),
 
             const SizedBox(height: 25),
 
             // 3. FORM INPUT & 4. BUTTON UTAMA
-            BookingSection(
-              nameController: nameController,
-              serviceItems: layananList
-                  .map((e) => e['nama_layanan'].toString())
-                  .toList(),
-              tukangCukurList: tukangCukurList,
-              selectedService: selectedService,
-              selectedBranch: selectedBranch,
-              selectedBarber: selectedBarber,
-              selectedDate: selectedDate,
-              selectedTime: selectedTime,
-              onServiceChanged: (val) => setState(() {
-                selectedService = val;
-                selectedTime = null;
-              }),
-              onBranchChanged: (val) => setState(() => selectedBranch = val),
-              onBarberChanged: (val) => setState(() {
-                selectedBarber = val;
-                selectedTime = null;
-              }),
-              onPickDate: _pickDate,
-              onPickTime: _pickTime,
-              onBookingPressed: prosesBooking,
+            _centered(
+              Container(
+                key: _bookingKey,
+                child: BookingSection(
+                  nameController: nameController,
+                  serviceItems: layananList
+                      .map((e) => e['nama_layanan'].toString())
+                      .toList(),
+                  tukangCukurList: tukangCukurList,
+                  selectedService: selectedService,
+                  selectedBranch: selectedBranch,
+                  selectedBarber: selectedBarber,
+                  selectedDate: selectedDate,
+                  selectedTime: selectedTime,
+                  onServiceChanged: (val) => setState(() {
+                    selectedService = val;
+                    selectedTime = null;
+                  }),
+                  onBranchChanged: (val) =>
+                      setState(() => selectedBranch = val),
+                  onBarberChanged: (val) => setState(() {
+                    selectedBarber = val;
+                    selectedTime = null;
+                  }),
+                  onPickDate: _pickDate,
+                  onPickTime: _pickTime,
+                  onBookingPressed: prosesBooking,
+                ),
+              ),
             ),
 
             // Ruang kosong agar tombol asisten tidak menutupi tombol pesan
-            const SizedBox(height: 60),
+            const SizedBox(height: 100),
           ],
         ),
       ),
     );
   }
+
+  Widget _buildHero() {
+    final w = MediaQuery.sizeOf(context).width;
+    final wide = w >= 600;
+    final topPad = MediaQuery.paddingOf(context).top;
+
+    return Stack(
+      children: [
+        // Foto latar + gradasi
+        Positioned.fill(
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  image: DecorationImage(
+                    image: AssetImage("assets/images/barber_dashboard.jpg"),
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withOpacity(0.65),
+                      Colors.black.withOpacity(0.35),
+                      _bg,
+                    ],
+                    stops: const [0, 0.55, 1],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+
+        // Isi (dipusatkan, selaras dengan section di bawahnya)
+        Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: _contentMax,
+              minHeight: wide ? 380 : 400,
+            ),
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, topPad + 16, 20, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _buildNav(wide),
+                  SizedBox(height: wide ? 72 : 56),
+                  Text(
+                    "LOOK GOOD, FEEL GOOD",
+                    style: GoogleFonts.poppins(
+                      color: primaryBlue,
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 1.2,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    "CLASSIC CUTS\nMODERN STYLE",
+                    style: GoogleFonts.bebasNeue(
+                      color: Colors.white,
+                      fontSize: wide ? 52 : 38,
+                      height: 1.05,
+                      letterSpacing: 1,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: Text(
+                      "Hayvan Barber.id siap memberikan potongan terbaik untuk gaya terbaik kalian.",
+                      style: GoogleFonts.poppins(
+                        color: Colors.white70,
+                        fontSize: 12,
+                        height: 1.5,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      ElevatedButton.icon(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: primaryBlue,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: _scrollToBooking,
+                        icon: const Icon(
+                          Icons.event_available_rounded,
+                          size: 18,
+                        ),
+                        label: Text(
+                          "Booking Sekarang",
+                          style: GoogleFonts.poppins(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white38),
+                          backgroundColor: Colors.black26,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        onPressed: _openAssistant,
+                        icon: const Icon(
+                          Icons.auto_awesome,
+                          size: 17,
+                          color: primaryBlue,
+                        ),
+                        label: Text(
+                          "Tanya Asisten",
+                          style: GoogleFonts.poppins(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _heroChip(
+                        Icons.schedule_rounded,
+                        "Buka ${_fmtMenit(_jamBukaMenit)} – ${_fmtMenit(_jamTutupMenit)}",
+                      ),
+                      if (!isLoadingLayanan && layananList.isNotEmpty)
+                        _heroChip(
+                          Icons.content_cut_rounded,
+                          "${layananList.length} layanan",
+                        ),
+                      if (!isLoadingTukangCukur && tukangCukurList.isNotEmpty)
+                        _heroChip(
+                          Icons.groups_rounded,
+                          "${tukangCukurList.length} tukang cukur",
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _heroChip(IconData icon, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.black38,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: primaryBlue),
+          const SizedBox(width: 6),
+          Text(
+            text,
+            style: GoogleFonts.poppins(color: Colors.white70, fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildNav(bool wide) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Image.asset(
+          "assets/images/logo.jpg",
+          height: 44,
+          fit: BoxFit.contain,
+          errorBuilder: (context, error, stackTrace) {
+            return Row(
+              children: [
+                const Icon(Icons.content_cut, color: primaryBlue, size: 26),
+                const SizedBox(width: 8),
+                Text(
+                  "HAYVAN",
+                  style: GoogleFonts.poppins(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1,
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+        if (wide)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _navLink("BERANDA", active: true),
+              _navLink("TENTANG", onTap: () => _onNavSelected('tentang')),
+              _navLink("HISTORY", onTap: () => _onNavSelected('history')),
+              _navLink("SETTING", onTap: () => _onNavSelected('settings')),
+            ],
+          )
+        else
+          PopupMenuButton<String>(
+            tooltip: "Menu",
+            color: const Color(0xff171717),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            onSelected: _onNavSelected,
+            itemBuilder: (_) => [
+              _menuItem('tentang', Icons.info_outline, "Tentang"),
+              _menuItem('history', Icons.history_rounded, "History"),
+              _menuItem('settings', Icons.settings_outlined, "Setting"),
+            ],
+            child: Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: Colors.black38,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white24),
+              ),
+              child: const Icon(
+                Icons.menu_rounded,
+                color: Colors.white,
+                size: 20,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _navLink(String label, {bool active = false, VoidCallback? onTap}) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Text(
+          label,
+          style: GoogleFonts.poppins(
+            color: active ? primaryBlue : Colors.white70,
+            fontSize: 11,
+            fontWeight: active ? FontWeight.bold : FontWeight.w500,
+            letterSpacing: 0.5,
+          ),
+        ),
+      ),
+    );
+  }
+
+  PopupMenuItem<String> _menuItem(String value, IconData icon, String label) {
+    return PopupMenuItem<String>(
+      value: value,
+      child: Row(
+        children: [
+          Icon(icon, size: 18, color: primaryBlue),
+          const SizedBox(width: 10),
+          Text(
+            label,
+            style: GoogleFonts.poppins(color: Colors.white, fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------
+  // Pemilih tanggal & waktu
+  // ---------------------------------------------------------------
 
   Future<void> _pickDate() async {
     DateTime? picked = await showDatePicker(
@@ -780,6 +1122,18 @@ class _HomePageState extends State<HomePage> {
       initialDate: DateTime.now(),
       firstDate: DateTime.now(),
       lastDate: DateTime(2030),
+      // Tema gelap supaya serasi dengan aplikasi
+      builder: (context, child) => Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: const ColorScheme.dark(
+            primary: primaryBlue,
+            onPrimary: Colors.white,
+            surface: Color(0xff171717),
+            onSurface: Colors.white,
+          ),
+        ),
+        child: child!,
+      ),
     );
     if (picked != null) {
       setState(() {
@@ -796,17 +1150,13 @@ class _HomePageState extends State<HomePage> {
     if (selectedService == null ||
         selectedDate == null ||
         selectedBarber == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-            "Pilih layanan, tanggal, dan tukang cukur terlebih dahulu",
-          ),
-        ),
+      _toast(
+        "Pilih layanan, tanggal, dan tukang cukur terlebih dahulu",
+        error: true,
       );
       return;
     }
 
-    const primaryBlue = Color(0xff2DB7F5);
     final durasi = _getDurasiForSelectedService();
     final tanggalStr =
         "${selectedDate!.year}-${selectedDate!.month.toString().padLeft(2, '0')}-${selectedDate!.day.toString().padLeft(2, '0')}";
@@ -835,13 +1185,10 @@ class _HomePageState extends State<HomePage> {
       occupiedRanges.add([startMinutes, startMinutes + existingDurasi]);
     }
 
-    const jamBukaMenit = 10 * 60; // 10.00
-    const jamTutupMenit = 21 * 60; // 21.00
-
     final slots = <Map<String, dynamic>>[];
     for (
-      int start = jamBukaMenit;
-      start + durasi <= jamTutupMenit;
+      int start = _jamBukaMenit;
+      start + durasi <= _jamTutupMenit;
       start += durasi
     ) {
       final end = start + durasi;
@@ -853,86 +1200,14 @@ class _HomePageState extends State<HomePage> {
 
     final pickedMinutes = await showModalBottomSheet<int>(
       context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: const Color(0xff111111),
+      constraints: const BoxConstraints(maxWidth: 560),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      builder: (sheetContext) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                "Pilih Waktu ($durasi Menit)",
-                style: GoogleFonts.poppins(
-                  color: Colors.white,
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                "Tukang Cukur: $selectedBarber",
-                style: GoogleFonts.poppins(color: Colors.white54, fontSize: 12),
-              ),
-              const SizedBox(height: 16),
-              if (slots.isEmpty)
-                Text(
-                  "Tidak ada slot tersedia untuk durasi layanan ini",
-                  style: GoogleFonts.poppins(
-                    color: Colors.white54,
-                    fontSize: 12,
-                  ),
-                )
-              else
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: slots.map((slot) {
-                    final start = slot['start'] as int;
-                    final available = slot['available'] as bool;
-                    final h = (start ~/ 60).toString().padLeft(2, '0');
-                    final m = (start % 60).toString().padLeft(2, '0');
-
-                    return GestureDetector(
-                      onTap: available
-                          ? () => Navigator.pop(sheetContext, start)
-                          : null,
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 10,
-                        ),
-                        decoration: BoxDecoration(
-                          color: available
-                              ? const Color(0xff131313)
-                              : Colors.white10,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: available ? primaryBlue : Colors.white24,
-                          ),
-                        ),
-                        child: Text(
-                          "$h.$m",
-                          style: GoogleFonts.poppins(
-                            color: available ? Colors.white : Colors.white38,
-                            fontSize: 13,
-                            decoration: available
-                                ? null
-                                : TextDecoration.lineThrough,
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
-              const SizedBox(height: 10),
-            ],
-          ),
-        );
-      },
+      builder: (sheetContext) => _buildTimeSheet(sheetContext, slots, durasi),
     );
 
     if (pickedMinutes != null) {
@@ -943,5 +1218,238 @@ class _HomePageState extends State<HomePage> {
         );
       });
     }
+  }
+
+  Widget _buildTimeSheet(
+    BuildContext sheetContext,
+    List<Map<String, dynamic>> slots,
+    int durasi,
+  ) {
+    // Kelompokkan slot: Pagi, Siang, Sore, Malam
+    final groups = <String, List<Map<String, dynamic>>>{
+      'Pagi': [],
+      'Siang': [],
+      'Sore': [],
+      'Malam': [],
+    };
+    for (final slot in slots) {
+      final start = slot['start'] as int;
+      final key = start < 12 * 60
+          ? 'Pagi'
+          : start < 15 * 60
+          ? 'Siang'
+          : start < 18 * 60
+          ? 'Sore'
+          : 'Malam';
+      groups[key]!.add(slot);
+    }
+
+    final semuaPenuh =
+        slots.isNotEmpty && slots.every((s) => s['available'] == false);
+    final selectedMinutes = selectedTime == null
+        ? null
+        : selectedTime!.hour * 60 + selectedTime!.minute;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.8,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Center(
+              child: Container(
+                width: 42,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              "Pilih Waktu",
+              style: GoogleFonts.poppins(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _sheetChip(Icons.timelapse_rounded, "$durasi menit"),
+                _sheetChip(Icons.person_pin, selectedBarber ?? '-'),
+                _sheetChip(
+                  Icons.calendar_month,
+                  selectedDate == null ? '-' : _tanggalIndonesia(selectedDate!),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                _legendDot(primaryBlue.withOpacity(0.6), "Tersedia"),
+                const SizedBox(width: 16),
+                _legendDot(Colors.white24, "Terisi"),
+              ],
+            ),
+            const SizedBox(height: 18),
+            if (slots.isEmpty)
+              Text(
+                "Tidak ada slot tersedia untuk durasi layanan ini",
+                style: GoogleFonts.poppins(color: Colors.white54, fontSize: 12),
+              )
+            else if (semuaPenuh)
+              Container(
+                padding: const EdgeInsets.all(14),
+                margin: const EdgeInsets.only(bottom: 18),
+                decoration: BoxDecoration(
+                  color: Colors.redAccent.withOpacity(0.1),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.redAccent.withOpacity(0.4)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.event_busy_rounded,
+                      color: Colors.redAccent,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        "Semua slot hari ini sudah terisi. Coba tanggal lain atau pilih tukang cukur lain.",
+                        style: GoogleFonts.poppins(
+                          color: Colors.white70,
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            for (final entry in groups.entries)
+              if (entry.value.isNotEmpty) ...[
+                Text(
+                  entry.key.toUpperCase(),
+                  style: GoogleFonts.poppins(
+                    color: Colors.white54,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: 1,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 10,
+                  children: entry.value.map((slot) {
+                    final start = slot['start'] as int;
+                    return _slotChip(
+                      start: start,
+                      available: slot['available'] as bool,
+                      selected: selectedMinutes == start,
+                      onTap: () => Navigator.pop(sheetContext, start),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 18),
+              ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sheetChip(IconData icon, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.white.withOpacity(0.06),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Colors.white12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: primaryBlue),
+          const SizedBox(width: 6),
+          Text(
+            text,
+            style: GoogleFonts.poppins(color: Colors.white70, fontSize: 11),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _legendDot(Color color, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 10,
+          height: 10,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: color, width: 2),
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text(
+          label,
+          style: GoogleFonts.poppins(color: Colors.white54, fontSize: 11),
+        ),
+      ],
+    );
+  }
+
+  Widget _slotChip({
+    required int start,
+    required bool available,
+    required bool selected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: available ? onTap : null,
+      child: Container(
+        width: 74,
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: selected
+              ? primaryBlue
+              : available
+              ? const Color(0xff131313)
+              : Colors.white.withOpacity(0.04),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected
+                ? primaryBlue
+                : available
+                ? primaryBlue.withOpacity(0.6)
+                : Colors.white12,
+          ),
+        ),
+        child: Text(
+          _fmtMenit(start),
+          style: GoogleFonts.poppins(
+            color: available ? Colors.white : Colors.white30,
+            fontSize: 13,
+            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            decoration: available ? null : TextDecoration.lineThrough,
+          ),
+        ),
+      ),
+    );
   }
 }
