@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'package:barber_shop/pages/splash_page.dart';
 import 'package:barber_shop/pages/user/welcome_page.dart';
 import 'package:barber_shop/pages/auth/login_page.dart';
 import 'package:barber_shop/pages/auth/register_page.dart';
@@ -30,10 +31,15 @@ class MyApp extends StatelessWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
 
-      // START APP DARI WELCOME
-      initialRoute: "/",
+      // START APP DARI SPLASH (loading animasi), lalu otomatis ke WELCOME
+      initialRoute: "/splash",
 
       routes: {
+        // SPLASH / LOADING SCREEN
+        // Route "/" tetap WelcomePage, jadi tombol/logout yang kembali ke "/"
+        // tidak memutar splash lagi.
+        "/splash": (context) => SplashPage(next: (_) => const WelcomePage()),
+
         // WELCOME
         "/": (context) => const WelcomePage(),
 

@@ -50,6 +50,18 @@ dev_dependencies:
   # package. See that file for information about deactivating specific lint
   # rules and activating additional ones.
   flutter_lints: ^6.0.0
+  flutter_launcher_icons:
+    android: true
+    ios: false
+    image_path: "assets/icon/app_icon.png"
+    adaptive_icon_background: "assets/icon/app_icon_background.png"
+    adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
+    adaptive_icon_monochrome: "assets/icon/app_icon_monochrome.png"
+    web:
+      generate: true
+      image_path: "assets/icon/app_icon.png"
+      background_color: "#0D0D0D"
+      theme_color: "#2DB7F5"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec

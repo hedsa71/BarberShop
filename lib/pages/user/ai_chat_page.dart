@@ -740,7 +740,7 @@ class _AiChatPageState extends State<AiChatPage> {
   // ---------------------------------------------------------------
   // Isi dengan path gambar (logo/foto maskot) untuk memakai gambar,
   // contoh: 'assets/images/hayvan_logo.png'. Biarkan null untuk memakai ikon.
-  static const String? assistantAvatarAsset = 'assets/images/hayvan_avatar.png';
+  static const String? assistantAvatarAsset = 'assets/images/hayvan_avatar.jpg';
 
   // Ikon yang dipakai jika gambar tidak diisi. Alternatif lain:
   // Icons.content_cut_rounded, Icons.face_retouching_natural,
