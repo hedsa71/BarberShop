@@ -3,6 +3,8 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'admin_widgets.dart';
+
 class AdminDashboardPage extends StatefulWidget {
   const AdminDashboardPage({super.key});
 
@@ -81,38 +83,23 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     required Color color,
   }) {
     return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(18),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withOpacity(.08),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.all(18),
+      decoration: AdminUi.cardDecoration(radius: 18),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          CircleAvatar(
-            radius: 28,
-            backgroundColor: color.withOpacity(.12),
-            child: Icon(icon, color: color, size: 28),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            title,
-            style: GoogleFonts.poppins(fontSize: 13, color: Colors.black54),
-          ),
-          const SizedBox(height: 8),
+          AdminIconBadge(icon: icon, color: color, radius: 24),
+          const Spacer(),
           Text(
             value.toString(),
             style: GoogleFonts.poppins(
-              fontSize: 30,
+              fontSize: 28,
               fontWeight: FontWeight.bold,
             ),
+          ),
+          Text(
+            title,
+            style: GoogleFonts.poppins(fontSize: 13, color: Colors.black54),
           ),
         ],
       ),
@@ -120,19 +107,14 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
   }
 
   Widget bookingItem(Map booking) {
-    final tanggal = booking['tanggal']?.toString() ?? '-';
-
-    final jam = booking['jam']?.toString() ?? '-';
+    final status = booking['status']?.toString() ?? '-';
+    final color = AdminUi.statusColor(status);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
         children: [
-          CircleAvatar(
-            radius: 24,
-            backgroundColor: Colors.blue.withOpacity(.1),
-            child: const Icon(Icons.person, color: Colors.blue),
-          ),
+          const AdminIconBadge(icon: Icons.person, radius: 22),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -142,7 +124,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                   booking['nama'] ?? booking['nama_pelanggan'] ?? '-',
                   style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Text(
                   booking['layanan']?.toString() ?? '-',
                   style: GoogleFonts.poppins(
@@ -157,11 +139,14 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Text(
-                tanggal,
-                style: GoogleFonts.poppins(fontWeight: FontWeight.w600),
+                booking['tanggal']?.toString() ?? '-',
+                style: GoogleFonts.poppins(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               Text(
-                jam,
+                booking['jam']?.toString() ?? '-',
                 style: GoogleFonts.poppins(fontSize: 12, color: Colors.black54),
               ),
               const SizedBox(height: 4),
@@ -171,19 +156,93 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                   vertical: 4,
                 ),
                 decoration: BoxDecoration(
-                  color: Colors.green.withOpacity(.12),
+                  color: color.withOpacity(.12),
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: Text(
-                  booking['status']?.toString() ?? '-',
+                  status,
                   style: GoogleFonts.poppins(
                     fontSize: 11,
                     fontWeight: FontWeight.w600,
-                    color: Colors.green,
+                    color: color,
                   ),
                 ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _latestBookingsCard() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: AdminUi.cardDecoration(radius: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            "Booking Terbaru",
+            style: GoogleFonts.poppins(
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          if (latestBookings.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: Center(
+                child: Text(
+                  "Belum ada booking",
+                  style: GoogleFonts.poppins(color: Colors.black54),
+                ),
+              ),
+            )
+          else
+            ...latestBookings.asMap().entries.expand((entry) {
+              return [
+                if (entry.key > 0) const Divider(height: 1),
+                bookingItem(entry.value),
+              ];
+            }),
+        ],
+      ),
+    );
+  }
+
+  Widget _welcomeCard(String username) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(22),
+      decoration: AdminUi.cardDecoration(radius: 18),
+      child: Row(
+        children: [
+          const AdminIconBadge(icon: Icons.admin_panel_settings, radius: 32),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  "Selamat Datang, $username",
+                  style: GoogleFonts.poppins(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  "Dashboard ini digunakan untuk memantau statistik pengguna, booking, layanan, serta aktivitas booking terbaru secara realtime.",
+                  style: GoogleFonts.poppins(
+                    fontSize: 13,
+                    color: Colors.black54,
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -202,24 +261,15 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            "Dashboard",
-            style: GoogleFonts.poppins(
-              fontSize: 32,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-
-          const SizedBox(height: 24),
-
+          const AdminPageHeader(title: "Dashboard"),
           GridView(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 2,
-              crossAxisSpacing: 18,
-              mainAxisSpacing: 18,
-              mainAxisExtent: 195,
+              crossAxisSpacing: 16,
+              mainAxisSpacing: 16,
+              mainAxisExtent: 160,
             ),
             children: [
               statCard(
@@ -248,92 +298,11 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               ),
             ],
           ),
-
-          const SizedBox(height: 30),
-
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(22),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(.08),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  "Booking Terbaru",
-                  style: GoogleFonts.poppins(
-                    fontSize: 18,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                const SizedBox(height: 18),
-                ...latestBookings.map((e) => bookingItem(e)),
-              ],
-            ),
-          ),
-
-          const SizedBox(height: 30),
-
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(18),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withOpacity(.08),
-                  blurRadius: 10,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 34,
-                  backgroundColor: Colors.blue.withOpacity(.12),
-                  child: const Icon(
-                    Icons.admin_panel_settings,
-                    size: 34,
-                    color: Colors.blue,
-                  ),
-                ),
-                const SizedBox(width: 18),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        "Selamat Datang, $username",
-                        style: GoogleFonts.poppins(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        "Dashboard ini digunakan untuk memantau statistik pengguna, booking, layanan, serta aktivitas booking terbaru secara realtime.",
-                        style: GoogleFonts.poppins(
-                          fontSize: 13,
-                          color: Colors.black54,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
+          const SizedBox(height: 24),
+          _latestBookingsCard(),
+          const SizedBox(height: 24),
+          _welcomeCard(username),
+          const SizedBox(height: 8),
         ],
       ),
     );
